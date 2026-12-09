@@ -1,0 +1,37 @@
+KVita - Software de terceros / Third-party software
+===================================================
+
+KVita es un proyecto no oficial, sin relación con Kick.
+KVita is an unofficial project, not affiliated with Kick.
+
+FFmpeg 7.0 (libavcodec, libavformat, libavutil, libswresample, libswscale)
+  https://ffmpeg.org  -  GNU LGPL v2.1 or later (licenses/FFmpeg-LGPL-2.1.txt)
+  Compilado sin --enable-gpl ni --enable-nonfree / built without GPL or nonfree parts.
+  Enlazado de forma estática. El código fuente de FFmpeg 7.0 está en
+  https://ffmpeg.org/releases/ffmpeg-7.0.tar.xz y el de KVita (para volver a enlazarlo
+  con otra versión de FFmpeg) en el repositorio del proyecto, junto con las opciones de
+  compilación usadas (tools/ffmpeg/configure_vita.sh).
+  Statically linked. FFmpeg source: https://ffmpeg.org/releases/ffmpeg-7.0.tar.xz.
+  KVita's full source (to relink against another FFmpeg build) and the configure options
+  used (tools/ffmpeg/configure_vita.sh) are in the project repository.
+
+Vita IPTV - https://github.com/emrhky/VitaIPTV - MIT (licenses/vitaiptv-LICENSE.txt)
+  Secuencia del decodificador de video por hardware (HD) / hardware video decoder sequence.
+
+KickVita - https://github.com/korochi0w0/KickVita - MIT
+  Referencia para el chat por historial, la sesión web y los drops /
+  reference for history-based chat, web session and drops.
+
+QR Code generator library - Project Nayuki - https://github.com/nayuki/QR-Code-generator
+  MIT (licenses/qrcodegen-LICENSE.txt)
+
+Montserrat - Julieta Ulanovsky y colaboradores / and contributors
+  SIL Open Font License 1.1 (assets/font_LICENSE_OFL.txt)
+
+Del VitaSDK / from VitaSDK:
+  vita2d (xerpi) - MIT          libcurl - curl license (MIT-style)
+  Mbed TLS - Apache 2.0         libwebp - BSD 3-Clause
+  libpng - libpng license       libjpeg-turbo - IJG / BSD 3-Clause
+  FreeType - FreeType License   zlib - zlib license
+  zstd - BSD                    bzip2 - bzip2 license
+  LAME (LGPL), mpg123 (LGPL), libogg/libvorbis/FLAC/Opus (BSD)

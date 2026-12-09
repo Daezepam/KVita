@@ -1,0 +1,32 @@
+# --- Archivos que salen al compilar (el .vpk se publica en Releases, no en el código) ---
+*.elf
+*.velf
+*.vpk
+*.o
+eboot.bin
+param.sfo
+build_log.txt
+
+# --- Scripts y copias locales (llevan rutas de mi PC) ---
+*.bat
+Makefile.parte3
+desktop.ini
+*.ico
+
+# --- Logs y volcados de la Vita: pueden contener tu sesión de Kick ---
+vita_logs/
+*.psp2dmp
+log.txt
+data_list.txt
+account.json
+settings.json
+
+# --- Material de trabajo / notas internas ---
+Medios/
+backup_parte2/
+REPORTE_KVITA.txt
+*.clinerules
+
+# --- FFmpeg se descarga aparte (ver README > Compilar) ---
+ffmpeg-7.0/
+ffmpeg-*/
