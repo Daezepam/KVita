@@ -2,6 +2,12 @@
 
 Cliente **no oficial** de [Kick](https://kick.com) para **PS Vita** (homebrew): directos hasta 720p60 con decodificación por hardware, chat en vivo, favoritos, modo podcast, drops y predicciones con tu cuenta.
 
+**[⬇️ Descargar KVita.vpk](https://github.com/Daezepam/KVita/releases/latest)**
+
+<p align="center">
+  <img src="docs/screenshots/favoritos.png" alt="KVita en PS Vita: pantalla de favoritos" width="720">
+</p>
+
 > ### ⚠️ Aviso
 > - KVita es un proyecto **hecho por fans, con fines ilustrativos y educativos**. **No está asociado, respaldado ni patrocinado por Kick** ni por Sony. "Kick" es una marca de su respectivo dueño.
 > - **No busca monetizarse**: es gratuito, sin anuncios ni donaciones, y no recoge datos de nadie.
@@ -27,7 +33,7 @@ Cliente **no oficial** de [Kick](https://kick.com) para **PS Vita** (homebrew): 
 ## Instalación
 
 1. Necesitas una PS Vita o PS TV con **HENkaku / Ensō** y **VitaShell**.
-2. Descarga `KVita.vpk` de la sección [**Releases**](../../releases).
+2. Descarga `KVita.vpk` de la [**última versión en Releases**](https://github.com/Daezepam/KVita/releases/latest).
 3. Cópialo a la consola e instálalo con VitaShell.
 
 Los datos se guardan en `ux0:data/kvita/` (favoritos, historial, ajustes, caché y, si la vinculas, tu cuenta). Si usabas una versión anterior que guardaba en `ux0:data/kickvita/`, se migran solos la primera vez.
