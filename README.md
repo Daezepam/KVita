@@ -97,6 +97,10 @@ Probado en Windows con **MSYS2 + [VitaSDK](https://vitasdk.org)** (GCC 15).
 
 Los textos de la interfaz están en `tools/strings.py`. Si los cambias, regenera `src/i18n.c` con `python3 tools/gen_i18n.py`.
 
+## Cómo se hizo
+
+KVita se desarrolló con ayuda de **inteligencia artificial**, principalmente **[Claude](https://claude.ai) (Anthropic)**, que escribió gran parte del código, la interfaz y la documentación a partir de las ideas, maquetas, pruebas y decisiones del autor. Todo se compiló y se probó en una PS Vita real, y cada función se ajustó según esas pruebas.
+
 ## Reconocimientos
 
 KVita no existiría sin estos proyectos:
@@ -106,6 +110,7 @@ KVita no existiría sin estos proyectos:
 - **[QR Code generator](https://github.com/nayuki/QR-Code-generator)** (MIT, Project Nayuki): el QR de la pantalla de vinculación.
 - **[Montserrat](https://github.com/JulietaUla/Montserrat)** (SIL OFL 1.1, Julieta Ulanovsky y colaboradores): la tipografía.
 - **[FFmpeg](https://ffmpeg.org)**, **[vita2d](https://github.com/xerpi/libvita2d)** y el **[VitaSDK](https://vitasdk.org)** con sus librerías (libcurl, Mbed TLS, libwebp, libpng, libjpeg-turbo, FreeType, zlib…).
+- **Claude (Anthropic)**, asistente de IA con el que se programó la mayor parte del proyecto.
 - La comunidad homebrew de PS Vita.
 
 ## Licencias
