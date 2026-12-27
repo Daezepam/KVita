@@ -203,6 +203,12 @@ int account_http(const char *method, const char *url, const char *json_body,
     return http_with_token(tok, method, url, json_body, out, out_sz, out_code);
 }
 
+// Igual que account_http pero sin sesion (endpoints publicos, p. ej. VODs sin cuenta)
+int account_http_public(const char *method, const char *url, const char *json_body,
+                        char **out, size_t *out_sz, long *out_code) {
+    return http_with_token(NULL, method, url, json_body, out, out_sz, out_code);
+}
+
 // ---------------------------------------------------------------------------
 // Vincular: normalizar + verificar con /api/v1/user
 // ---------------------------------------------------------------------------
@@ -390,9 +396,19 @@ static int chat_send_thread(SceSize args, void *argp) {
         char body[1500];
         snprintf(body, sizeof(body), "{\"content\":\"%s\",\"type\":\"message\"}", esc);
         long code = 0;
-        int r = account_http("POST", url, body, NULL, NULL, &code);
+        char *resp = NULL;
+        int r = account_http("POST", url, body, &resp, NULL, &code);
         res = (r == 0) ? 1 : r;
-        kvita_log("chat send -> %d (http %ld)", r, code);
+        // Motivo que da Kick ("FOLLOWERS_ONLY_ERROR"...) -> codigo propio para un aviso claro
+        if (r != 0 && resp) {
+            if (strstr(resp, "FOLLOWERS_ONLY"))        res = CHAT_SEND_FOLLOWERS_ONLY;
+            else if (strstr(resp, "SUBSCRIBERS_ONLY")) res = CHAT_SEND_SUBS_ONLY;
+            else if (strstr(resp, "SLOW_MODE"))        res = CHAT_SEND_SLOW_MODE;
+            else if (strstr(resp, "BANNED") || strstr(resp, "TIMEOUT") || strstr(resp, "TIMED_OUT")) res = CHAT_SEND_BANNED;
+            else if (strstr(resp, "EMOTES_ONLY"))      res = CHAT_SEND_EMOTES_ONLY;
+        }
+        free(resp);
+        kvita_log("chat send -> %d (http %ld)", res, code);
     }
     g_cs_result = res;
     g_cs_busy = 0;

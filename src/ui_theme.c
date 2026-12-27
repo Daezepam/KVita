@@ -9,6 +9,7 @@
 #include <psp2/power.h>
 #include <psp2/rtc.h>
 #include <vita2d.h>
+#include <psp2/ctrl.h>
 #include <ctype.h>
 #include <math.h>
 #include <stdio.h>
@@ -105,6 +106,7 @@ void ui_draw_header(HeaderMode mode, const char *query) {
     vita2d_draw_rectangle(bx, by, t, bh, border);
     vita2d_draw_rectangle(bx + bw - t, by, t, bh, border);
 
+    ui_hit_button(bx, by - 6.0f, bw, bh + 12.0f, SCE_CTRL_SQUARE);   // tocar la barra = □ buscar
     ui_draw_icon(UI_ICON_SQUARE, bx + 18.0f, cy, 9.0f, active ? COL_GREEN : COL_GRAY);
     if (active && query && query[0]) {
         char up[72];
@@ -119,6 +121,60 @@ void ui_draw_header(HeaderMode mode, const char *query) {
 // ---------------------------------------------------------------------------
 // Barra inferior: botones a la izquierda, bateria y hora a la derecha
 // ---------------------------------------------------------------------------
+// ---- Zonas tactiles (doble bufer: se prueba contra lo dibujado en el cuadro anterior) ----
+typedef struct { float x, y, w, h; int index; unsigned int buttons; } HitZone;
+#define HIT_MAX 96
+static HitZone g_hits[2][HIT_MAX];
+static int g_hit_n[2] = { 0, 0 };
+static int g_hit_cur = 0;
+
+void ui_hits_begin(void) {
+    g_hit_cur ^= 1;
+    g_hit_n[g_hit_cur] = 0;
+}
+
+void ui_hits_clear(void) { g_hit_n[g_hit_cur] = 0; }
+
+static void hit_add(float x, float y, float w, float h, int index, unsigned int buttons) {
+    int c = g_hit_cur;
+    if (g_hit_n[c] >= HIT_MAX) return;
+    HitZone *z = &g_hits[c][g_hit_n[c]++];
+    z->x = x; z->y = y; z->w = w; z->h = h; z->index = index; z->buttons = buttons;
+}
+
+void ui_hit_item(float x, float y, float w, float h, int index) { hit_add(x, y, w, h, index, 0); }
+void ui_hit_button(float x, float y, float w, float h, unsigned int buttons) { hit_add(x, y, w, h, -1, buttons); }
+
+int ui_hit_test(int x, int y, int *index, unsigned int *buttons) {
+    int c = g_hit_cur ^ 1;                       // lo que se vio en pantalla
+    for (int i = g_hit_n[c] - 1; i >= 0; i--) {  // lo ultimo dibujado esta encima
+        const HitZone *z = &g_hits[c][i];
+        if (x >= z->x && x < z->x + z->w && y >= z->y && y < z->y + z->h) {
+            if (index) *index = z->index;
+            if (buttons) *buttons = z->buttons;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static unsigned int hint_buttons(const FooterHint *h) {
+    if (h->key && h->key[0]) {
+        if (!strcmp(h->key, "SELECT")) return SCE_CTRL_SELECT;
+        if (!strcmp(h->key, "START"))  return SCE_CTRL_START;
+        if (!strcmp(h->key, "R") || !strcmp(h->key, "R1")) return SCE_CTRL_RTRIGGER;
+        if (!strcmp(h->key, "L") || !strcmp(h->key, "L1")) return SCE_CTRL_LTRIGGER;
+        return 0;
+    }
+    switch (h->icon) {
+        case UI_ICON_CROSS:    return SCE_CTRL_CROSS;
+        case UI_ICON_CIRCLE:   return SCE_CTRL_CIRCLE;
+        case UI_ICON_SQUARE:   return SCE_CTRL_SQUARE;
+        case UI_ICON_TRIANGLE: return SCE_CTRL_TRIANGLE;
+        default:               return 0;
+    }
+}
+
 void ui_draw_footer(const FooterHint *hints, int hint_count) {
     vita2d_draw_rectangle(0.0f, (float)UI_FOOTER_Y, (float)SCREEN_W, (float)UI_FOOTER_H, COL_BAR_BG);
 
@@ -126,6 +182,7 @@ void ui_draw_footer(const FooterHint *hints, int hint_count) {
     float x = 15.0f;
 
     for (int i = 0; i < hint_count; i++) {
+        float hx0 = x;
         if (hints[i].key && hints[i].key[0]) {
             // Pastilla con el nombre de la tecla (L1, R1, SELECT)
             float kw = ui_font_width(10.0f, hints[i].key) + 8.0f;
@@ -145,6 +202,8 @@ void ui_draw_footer(const FooterHint *hints, int hint_count) {
         const char *lbl = i18n_get(hints[i].label);
         ui_font_draw_cy(x, cy, COL_WHITE, FS_FOOTER, lbl);
         x += ui_font_width(FS_FOOTER, lbl) + 12.0f;
+        unsigned int hb = hint_buttons(&hints[i]);
+        if (hb) ui_hit_button(hx0 - 4.0f, (float)UI_FOOTER_Y - 6.0f, x - hx0, (float)UI_FOOTER_H + 6.0f, hb);
     }
 
     int bat = scePowerGetBatteryLifePercent();

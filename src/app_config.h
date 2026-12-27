@@ -3,10 +3,16 @@
 
 #include <vita2d.h>
 
+// Compilacion de pruebas (make DEV=1): otro TITLE_ID y otra carpeta de datos, asi
+// se puede tener instalada junto a la version estable sin pisarse.
+#ifdef KVITA_DEV
+#define APP_NAME            "KVita Dev"
+#else
 #define APP_NAME            "KVita"
+#endif
 // La version se define en el Makefile (APP_VER_STR / APP_VER_SFO); esto es solo por si falta
 #ifndef APP_VERSION
-#define APP_VERSION         "1.2.0"
+#define APP_VERSION         "1.3.0"
 #endif
 
 #define SCREEN_W            960
@@ -16,17 +22,24 @@
 #define UI_FOOTER_Y         516
 #define UI_FOOTER_H         28
 
-// Carpeta propia (antes compartia ux0:data/kickvita con la app KickVita; se migra al arrancar)
+// Carpeta propia (antes compartia ux0:data/kickvita con la app KickVita; se migra al arrancar).
+// La version de pruebas usa ux0:data/kvita-dev y, la primera vez, copia sesion/favoritos
+// de la estable (sin borrarlos de alli).
+#ifdef KVITA_DEV
+#define DATA_DIR            "ux0:data/kvita-dev"
+#define LEGACY_DATA_DIR     "ux0:data/kvita"
+#else
 #define DATA_DIR            "ux0:data/kvita"
 #define LEGACY_DATA_DIR     "ux0:data/kickvita"
-#define CACHE_DIR           "ux0:data/kvita/cache"
-#define FAVORITES_FILE      "ux0:data/kvita/favorites.json"
-#define HISTORY_FILE        "ux0:data/kvita/history.json"
-#define SETTINGS_FILE       "ux0:data/kvita/settings.json"
-#define LOG_FILE            "ux0:data/kvita/log.txt"
+#endif
+#define CACHE_DIR           DATA_DIR "/cache"
+#define FAVORITES_FILE      DATA_DIR "/favorites.json"
+#define HISTORY_FILE        DATA_DIR "/history.json"
+#define SETTINGS_FILE       DATA_DIR "/settings.json"
+#define LOG_FILE            DATA_DIR "/log.txt"
 
 // Fuentes personalizadas opcionales (facil de cambiar)
-#define FONT_USER_PATH      "ux0:data/kvita/font.ttf"
+#define FONT_USER_PATH      DATA_DIR "/font.ttf"
 #define FONT_ASSET_PATH     "app0:assets/font.ttf"
 // Escala global para fuentes TTF (1.0 = tamano tal cual). Subir/bajar si el texto
 // se ve demasiado grande o pequeno con otra fuente.
@@ -73,7 +86,8 @@ typedef enum {
     SCR_PLAYER,
     SCR_ERROR,
     SCR_LINK,      // vincular cuenta de Kick (servidor local + QR)
-    SCR_DROPS      // progreso de drops
+    SCR_DROPS,     // progreso de drops
+    SCR_VODS       // videos guardados de un canal
 } ScreenId;
 
 typedef enum {

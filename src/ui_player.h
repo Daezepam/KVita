@@ -12,6 +12,6 @@ void ui_render_loading(const ChannelInfo *ch, PlayerState st, unsigned int frame
 void ui_render_player(const ChannelInfo *ch, int hud_visible, unsigned int frame_counter);
 
 // Pantalla de error con codigo, resumen y detalle tecnico si el log esta activado
-void ui_render_error(void);
+void ui_render_error(int can_vods);   // can_vods: muestra △ VIDEOS
 
 #endif // UI_PLAYER_H

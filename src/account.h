@@ -4,7 +4,7 @@
 // Cuenta de Kick vinculada con la sesion del navegador (cookie session_token).
 // Kick no ofrece un login oficial que sirva para drops/predicciones, asi que se usa la
 // misma sesion que la web: el usuario la pega desde su PC en una pagina que sirve la Vita.
-// Se guarda en ux0:data/kickvita/account.json (texto plano: solo para uso personal).
+// Se guarda en ux0:data/kvita/account.json (texto plano: solo para uso personal).
 
 #include <stddef.h>
 
@@ -35,11 +35,19 @@ void         account_unlink(void);
 // Devuelve 0 si HTTP 2xx, -codigo_http, -codigo_curl o -1000.
 int          account_http(const char *method, const char *url, const char *json_body,
                           char **out, size_t *out_sz, long *out_code);
+int          account_http_public(const char *method, const char *url, const char *json_body,
+                                 char **out, size_t *out_sz, long *out_code);
 
 // Escribir en el chat (hilo aparte). account_chat_poll devuelve una vez el resultado:
 // 0 nada nuevo, 1 enviado, <0 error (-codigo http / curl)
 void         account_chat_send(const char *slug, const char *text);
 int          account_chat_poll(void);
+// Motivos de rechazo conocidos (account_chat_poll)
+#define CHAT_SEND_FOLLOWERS_ONLY  (-3001)
+#define CHAT_SEND_SUBS_ONLY       (-3002)
+#define CHAT_SEND_SLOW_MODE       (-3003)
+#define CHAT_SEND_BANNED          (-3004)
+#define CHAT_SEND_EMOTES_ONLY     (-3005)
 int          account_chat_busy(void);
 
 // Escapa texto para meterlo dentro de "..." en JSON

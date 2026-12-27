@@ -1,6 +1,6 @@
 # KVita
 
-Cliente **no oficial** de [Kick](https://kick.com) para **PS Vita** (homebrew): directos hasta 720p60 con decodificación por hardware, chat en vivo, favoritos, modo podcast, drops y predicciones con tu cuenta.
+Cliente **no oficial** de [Kick](https://kick.com) para **PS Vita** (homebrew): directos hasta 720p60 con decodificación por hardware, VODs, chat en tiempo real con emotes, favoritos, modo podcast, drops y predicciones con tu cuenta.
 
 **[⬇️ Descargar KVita.vpk](https://github.com/Daezepam/KVita/releases/latest)**
 
@@ -22,11 +22,13 @@ Cliente **no oficial** de [Kick](https://kick.com) para **PS Vita** (homebrew): 
 ## Funciones
 
 - **Directos** en 360p, 480p o 720p (hasta 60 fps) con el decodificador de video de la consola. Calidad preferente en Ajustes y cambio rápido dentro de cada directo.
-- **Chat en vivo** con colores, insignias y emotes del canal; tus menciones se resaltan. Con cuenta vinculada puedes **escribir**.
+- **VODs**: en un canal offline, △ abre sus videos guardados (con miniatura, duración y vistas). Saltos de ±1 min y ±5 min con barra de progreso.
+- **Chat en tiempo real** con colores, insignias y emotes; tus menciones se resaltan. Con cuenta vinculada puedes **escribir**, con un **teclado propio** (QWERTY con Ñ y acentos) y los **emotes del canal, globales y emoji**. Si Kick rechaza un mensaje (solo seguidores, modo lento…), la app te dice por qué.
 - **Modo podcast**: solo audio, con salvapantallas que cuida las pantallas OLED, y chat opcional.
 - **Temporizador** para detener el directo (15/30/60/90 min).
-- **Favoritos** en lista o cuadrícula con miniaturas, historial de búsqueda y **avisos** cuando un favorito empieza directo.
-- **Cuenta de Kick** (opcional): foto de perfil, importar los canales que sigues, **drops** (progreso y reclamar) y **predicciones** (ver y apostar puntos del canal).
+- **Favoritos** en lista o cuadrícula con miniaturas, ordenados (primero los que están en vivo, luego A-Z), historial de búsqueda y **avisos** cuando un favorito empieza directo.
+- **Pantalla táctil** en toda la app (tocar abre, deslizar mueve la lista, los avisos del pie se pueden tocar) y **panel trasero** como L2 / R2.
+- **Cuenta de Kick** (opcional): foto de perfil, cargar los canales que sigues a Favoritos, **drops** (progreso y reclamar) y **predicciones** (ver y apostar puntos del canal).
 - **Temas** oscuro o claro y 5 colores de acento.
 - 7 idiomas: español, inglés, portugués, francés, alemán, italiano y ruso.
 
@@ -70,18 +72,47 @@ KVita funciona sin cuenta para ver directos y leer el chat. Para escribir, drops
 | SELECT | Ajustes |
 | ○ | Volver |
 
+Con la pantalla táctil: tocar una tarjeta o fila la abre, deslizar mueve la selección y tocar la barra de búsqueda o un aviso del pie hace lo mismo que su botón. En el panel trasero, las esquinas superiores son **L2 / R2** (subir / bajar 3).
+
 **Viendo un directo**
 
 | Botón | Acción |
 |---|---|
-| ✕ o tocar la pantalla | Pausa / reanudar |
-| □ | Mostrar / ocultar el chat |
+| ✕ o tocar el video | Pausa / reanudar |
+| □ / L2 trasero | Mostrar / ocultar el chat |
 | △ | Modo podcast (solo audio) / volver al video |
-| R | Escribir en el chat (con el chat abierto y cuenta vinculada) |
+| R / R2 trasero | Escribir en el chat (con cuenta vinculada) |
 | L | Panel de predicción (↑↓ opción, ◄► cantidad, ✕ apostar) |
 | SELECT | Calidad solo para este directo (360p → 480p → 720p) |
 | START | Temporizador (15 → 30 → 60 → 90 min → apagado) |
 | ○ | Volver |
+
+**Canal offline y VODs**
+
+| Botón | Acción |
+|---|---|
+| △ (pantalla de canal offline) | Ver los videos guardados del canal |
+| ← → / L2 R2 traseros | Saltar ±1 minuto |
+| L / R | Saltar ±5 minutos |
+| △ | Modo podcast |
+| SELECT | Calidad |
+| ○ | Volver a la lista de videos |
+
+Los saltos seguidos se juntan: el video se recarga una sola vez cuando dejas de pulsar.
+
+**Teclado (búsqueda y chat)**
+
+| Botón | Acción |
+|---|---|
+| Cruceta / tocar | Elegir tecla |
+| ✕ | Escribir (mantén medio segundo en una vocal para el acento) |
+| □ | Borrar |
+| △ | Espacio |
+| L | Mayúsculas |
+| R | Letras ↔ números y símbolos |
+| SELECT o tecla `:)` | Emotes (en el chat; L / R cambia de pestaña) |
+| START | Enviar / buscar |
+| ○ | Cerrar |
 
 ## Compilar
 
@@ -99,7 +130,7 @@ Probado en Windows con **MSYS2 + [VitaSDK](https://vitasdk.org)** (GCC 15).
    ```bash
    make clean && make
    ```
-   Sale `KVita.vpk`.
+   Sale `KVita.vpk`. Con `make DEV=1` sale `KVitaDev.vpk`, una versión de pruebas que se instala aparte (TITLE_ID `KVIT00002`, datos en `ux0:data/kvita-dev/`).
 
 Los textos de la interfaz están en `tools/strings.py`. Si los cambias, regenera `src/i18n.c` con `python3 tools/gen_i18n.py`.
 

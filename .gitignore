@@ -6,6 +6,9 @@
 eboot.bin
 param.sfo
 build_log.txt
+build_log_dev.txt
+build/
+build-dev/
 
 # --- Scripts y copias locales (llevan rutas de mi PC) ---
 *.bat
@@ -30,3 +33,6 @@ REPORTE_KVITA.txt
 # --- FFmpeg se descarga aparte (ver README > Compilar) ---
 ffmpeg-7.0/
 ffmpeg-*/
+
+# --- Fichas para otros catálogos (se envían allí, no van en este repo) ---
+psvitaalive/

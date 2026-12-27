@@ -21,7 +21,7 @@ typedef enum { IC_EMPTY = 0, IC_PENDING, IC_LOADING, IC_DECODED, IC_READY, IC_FA
 
 typedef struct {
     char key[48];
-    char url[320];
+    char url[1024];
     IcState state;
     uint8_t *pixels;        // celda decodificada (cw x ch RGBA) esperando a subirse
     unsigned last_used;
@@ -435,7 +435,7 @@ static int worker(SceSize args, void *argp) {
     while (g_run) {
         int pi = -1, si = -1;
         unsigned best = 0;
-        char url[320];
+        char url[1024];
 
         LOCK();
         // La peticion mas reciente primero (lo que se ve ahora mismo)

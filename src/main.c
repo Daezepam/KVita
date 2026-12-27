@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #include "app_config.h"
 #include "i18n.h"
@@ -36,6 +37,10 @@
 #include "theme.h"
 #include "sleep_timer.h"
 #include "follows.h"
+#include "vods.h"
+#include "emotes.h"
+#include "ui_keyboard.h"
+#include "ui_vods.h"
 
 // Configuracion de memoria y thread para PS Vita
 // 96 MB: el reproductor necesita colas de video/audio + segmentos HLS + FFmpeg con hilos
@@ -72,7 +77,24 @@ static uint16_t    g_ime_title[128];
 static ChannelInfo  g_play_channel;       // canal abierto en carga / reproductor / error
 static ScreenId     g_play_return = SCR_FAVORITES;
 static TabId        g_play_return_tab = TAB_FAVORITES;
-static unsigned int g_hud_ticks = 0;      // frames que queda visible el HUD
+static unsigned int g_hud_ticks = 0;
+// VODs del canal (lista y video en reproduccion)
+static VodInfo g_vods[VODS_MAX];
+static int     g_vod_n = 0, g_vod_sel = 0, g_vods_pending = 0;
+static int     g_play_is_vod = 0;
+static int     g_open_search_next = 0;
+static VodInfo g_play_vod;
+// Panel para escribir con emotes
+static int  g_comp_open = 0;           // teclado del chat abierto
+static char g_comp_draft[512];
+
+static void comp_append(const char *t) {
+    size_t l = strlen(g_comp_draft), tl = strlen(t);
+    if (l + tl + 2 >= 500) return;                     // limite de Kick: 500 caracteres
+    if (l && g_comp_draft[l - 1] != ' ') g_comp_draft[l++] = ' ';
+    memcpy(g_comp_draft + l, t, tl + 1);
+}
+
 static unsigned int g_frame_counter = 0;
 static int          g_chat_on = 0;        // reproductor en modo chat (□)
 
@@ -269,6 +291,27 @@ static int          g_live_note_n = 0;
 static int          g_fav_refresh_rounds = 0;      // la primera ronda no avisa (es el estado inicial)
 static SceUInt64    g_next_auto_refresh = 0;
 
+// Orden de Favoritos: primero los que estan en vivo y luego los offline, cada grupo por
+// nombre (A-Z, sin distinguir mayusculas). Llamar con g_data_mutex tomado.
+static volatile unsigned int g_fav_sort_gen = 0;
+static const char *fav_name(const ChannelInfo *c) { return c->username[0] ? c->username : c->slug; }
+static void fav_sort_locked(void) {
+    for (int i = 1; i < g_fav_count; i++) {           // insercion: lista corta y estable
+        ChannelInfo k = g_favorites[i];
+        int j = i - 1;
+        while (j >= 0) {
+            const ChannelInfo *a = &g_favorites[j];
+            int before = (k.is_live != a->is_live) ? (k.is_live > a->is_live)
+                                                    : (strcasecmp(fav_name(&k), fav_name(a)) < 0);
+            if (!before) break;
+            g_favorites[j + 1] = g_favorites[j];
+            j--;
+        }
+        g_favorites[j + 1] = k;
+    }
+    g_fav_sort_gen++;
+}
+
 static int fav_refresh_thread(SceSize args, void *argp) {
     (void)args;
     (void)argp;
@@ -319,6 +362,10 @@ static int fav_refresh_thread(SceSize args, void *argp) {
         sceKernelUnlockLwMutex(&g_data_mutex, 1);
     }
 
+    sceKernelLockLwMutex(&g_data_mutex, 1, NULL);
+    fav_sort_locked();
+    sceKernelUnlockLwMutex(&g_data_mutex, 1);
+
     g_fav_refresh_rounds++;
     g_fav_refresh_running = 0;
     return 0;
@@ -344,34 +391,10 @@ static void trigger_favorites_refresh(void) {
 }
 
 static void open_system_keyboard(AppState *app) {
-    if (app->ime_active) return;
+    if (app->ime_active || kb_is_open()) return;
     g_ime_purpose = IME_PURPOSE_SEARCH;
-
-    memset(g_ime_input, 0, sizeof(g_ime_input));
-    utf8_to_utf16(i18n_get(STR_IME_TITLE), g_ime_title, 128);
-
-    SceImeDialogParam param;
-    sceImeDialogParamInit(&param);
-    param.supportedLanguages = SCE_IME_LANGUAGE_ENGLISH | SCE_IME_LANGUAGE_SPANISH;
-    param.languagesForced    = SCE_FALSE;
-    param.type               = SCE_IME_TYPE_DEFAULT;
-    param.option             = SCE_IME_OPTION_NO_AUTO_CAPITALIZATION;
-    param.dialogMode         = SCE_IME_DIALOG_DIALOG_MODE_DEFAULT;
-    param.textBoxMode        = SCE_IME_DIALOG_TEXTBOX_MODE_WITH_CLEAR;
-    param.enterLabel         = SCE_IME_ENTER_LABEL_SEARCH;
-    param.title              = g_ime_title;
-    param.maxTextLength      = 48;
-    param.initialText        = NULL;
-    param.inputTextBuffer    = g_ime_input;
-
-    int res = sceImeDialogInit(&param);
-    if (res >= 0) {
-        app->ime_active = 1;
-        kvita_log("SceImeDialog abierto");
-    } else {
-        kvita_log("Error abriendo SceImeDialog: 0x%08X", res);
-        show_toast(app, "IME Error");
-    }
+    kb_open(KB_SEARCH, "");                    // teclado propio (antes el SceImeDialog)
+    kvita_log("Teclado: busqueda");
 }
 
 // Teclado para escribir en el chat (necesita la cuenta vinculada)
@@ -405,8 +428,11 @@ static void open_chat_keyboard(AppState *app) {
 }
 
 // Abre el canal: pantalla de carga con los 3 pasos reales
+static void start_vod(AppState *app, const VodInfo *v, int start_sec);
+
 static void start_playback(AppState *app, const ChannelInfo *ch) {
     if (!ch || !ch->slug[0]) return;
+    if (g_play_is_vod && ch == &g_play_channel) { start_vod(app, &g_play_vod, 0); return; }
     if (ch != &g_play_channel) {
         g_play_channel = *ch;
         g_play_return     = app->current_screen;
@@ -435,14 +461,52 @@ static void apply_stream_quality(AppState *app) {
     g_play_quality = q;
     int ao = player_is_audio_only();
     kvita_log("Calidad del directo -> %d", (int)q);
-    player_stop();
-    player_start(g_play_channel.slug, g_play_quality);
+    if (player_is_vod()) {
+        int pos = 0;
+        player_vod_position(&pos, NULL);
+        player_stop();
+        player_start_vod(g_play_channel.slug, g_play_vod.id, pos, g_play_quality);
+    } else {
+        player_stop();
+        player_start(g_play_channel.slug, g_play_quality);
+    }
     player_set_audio_only(ao);
     app->current_screen = SCR_LOADING;
 }
 
+// VOD: reproduce un video guardado del canal (sin chat, drops ni predicciones)
+static void start_vod(AppState *app, const VodInfo *v, int start_sec) {
+    if (!v || !v->id[0]) return;
+    if (v != &g_play_vod) g_play_vod = *v;
+    g_play_is_vod = 1;
+    g_q_pending = -1;
+    kvita_log("Abrir VOD %s de %s", g_play_vod.id, g_play_channel.slug);
+    player_start_vod(g_play_channel.slug, g_play_vod.id, start_sec, g_play_quality);
+    app->current_screen = SCR_LOADING;
+}
+
+// Lista de videos del canal actual
+static void open_vods(AppState *app) {
+    player_stop();
+    g_play_is_vod = 0;
+    g_vod_n = 0;
+    g_vod_sel = 0;
+    g_vods_pending = 1;
+    vods_fetch(g_play_channel.slug, g_play_channel.channel_id);
+    app->current_screen = SCR_VODS;
+}
+
 // Vuelve a la lista desde la que se abrio el canal
 static void leave_playback(AppState *app) {
+    g_comp_open = 0;
+    if (kb_is_open() && kb_mode() == KB_CHAT) kb_close();
+    if (g_play_is_vod) {                 // de un video se vuelve a la lista de videos
+        player_stop();
+        player_set_audio_only(0);
+        g_play_is_vod = 0;
+        app->current_screen = SCR_VODS;
+        return;
+    }
     player_stop();
     player_set_audio_only(0);
     drops_watch_stop();
@@ -552,8 +616,17 @@ static void render_favorites_screen(AppState *app) {
         return;
     }
 
+    // Si la lista se reordeno, seguir con el mismo canal seleccionado
+    static unsigned int seen_gen = 0;
+    static char sel_slug[64] = "";
+    if (seen_gen != g_fav_sort_gen) {
+        seen_gen = g_fav_sort_gen;
+        int at = sel_slug[0] ? storage_find_favorite(g_favorites, fav_n, sel_slug) : -1;
+        if (at >= 0) app->selected_index = at;
+    }
     if (app->selected_index >= fav_n) app->selected_index = fav_n - 1;
     if (app->selected_index < 0) app->selected_index = 0;
+    snprintf(sel_slug, sizeof(sel_slug), "%s", g_favorites[app->selected_index].slug);
 
     // Linea de resumen: FAVORITOS · N              ● N EN VIVO / ACTUALIZANDO...
     int live_n = 0;
@@ -598,6 +671,7 @@ static void render_favorites_screen(AppState *app) {
                 }
                 ui_draw_channel_card(left + (float)c * (UI_CARD_W + gap_x), top + (float)r * step_y,
                                      &ch, idx == app->selected_index, av, have_thumb ? &tref : NULL);
+                ui_hit_item(left + (float)c * (UI_CARD_W + gap_x), top + (float)r * step_y, UI_CARD_W, UI_CARD_H, idx);
             }
         }
         // Indicador de desplazamiento si hay mas filas
@@ -619,6 +693,7 @@ static void render_favorites_screen(AppState *app) {
             ChannelInfo ch = g_favorites[idx];
             vita2d_texture *av = avatar_cache_get(ch.slug, ch.avatar_url);
             ui_draw_channel_row(start_y + (float)i * step_y, row_h, &ch, (idx == app->selected_index), 2, av);
+            ui_hit_item(0.0f, start_y + (float)i * step_y, (float)SCREEN_W, row_h, idx);
         }
     }
     sceKernelUnlockLwMutex(&g_data_mutex, 1);
@@ -747,6 +822,7 @@ static void render_results_screen(AppState *app) {
         int is_fav = (storage_find_favorite(g_favorites, g_fav_count, ch.slug) >= 0);
         vita2d_texture *av = avatar_cache_get(ch.slug, ch.avatar_url);
         ui_draw_channel_row(start_y + (float)i * step_y, row_h, &ch, (idx == app->selected_index), is_fav, av);
+        ui_hit_item(0.0f, start_y + (float)i * step_y, (float)SCREEN_W, row_h, idx);
     }
     sceKernelUnlockLwMutex(&g_data_mutex, 1);
 
@@ -842,6 +918,7 @@ static void render_more_screen(const AppState *app) {
         int sel  = (app->selected_index == i);
         int disabled = ((i == ROW_LOGOUT || i == ROW_IMPORT) && !linked);
 
+        ui_hit_item((float)UI_MARGIN_X, y, row_w, row_h, i);
         if (sel) vita2d_draw_rectangle((float)UI_MARGIN_X, y, row_w, row_h, COL_SELECT_GREEN);
         ui_font_draw_cy(35.0f, cy, sel ? COL_BLACK : (disabled ? COL_DARK_GRAY : COL_WHITE), 21.0f, i18n_get(rows[i]));
 
@@ -1039,10 +1116,14 @@ static void handle_more_action(AppState *app, unsigned int pressed) {
 }
 
 // Toque corto en la pantalla frontal (menos de 0.4 s y sin arrastrar)
+static int g_tap_x = 0, g_tap_y = 0;   // donde fue el ultimo toque (pixeles de pantalla)
+static int g_swipe_steps = 0;
+static int g_tap_long = 0;             // el ultimo toque fue largo (>= 0,4 s): acentos
+static unsigned int g_touch_buttons = 0;   // botones pulsados tocando la pantalla (pie, etc.)
 static int read_touch_tap(void) {
     static int down = 0;
     static SceUInt64 t0 = 0;
-    static int x0 = 0, y0 = 0, moved = 0;
+    static int x0 = 0, y0 = 0, moved = 0, anchor_y = 0;
     SceTouchData td;
     memset(&td, 0, sizeof(td));
     if (sceTouchPeek(SCE_TOUCH_PORT_FRONT, &td, 1) < 0) return 0;
@@ -1054,17 +1135,49 @@ static int read_touch_tap(void) {
             t0 = td.timeStamp;
             x0 = x;
             y0 = y;
+            anchor_y = y;
             moved = 0;
-        } else if ((x - x0) * (x - x0) + (y - y0) * (y - y0) > 80 * 80) {
-            moved = 1;
+        } else {
+            if ((x - x0) * (x - x0) + (y - y0) * (y - y0) > 80 * 80) moved = 1;
+            // Deslizar el dedo mueve la seleccion: un paso cada ~70 px de pantalla
+            while (y - anchor_y > 140) { g_swipe_steps--; anchor_y += 140; }   // dedo hacia abajo = subir
+            while (anchor_y - y > 140) { g_swipe_steps++; anchor_y -= 140; }
         }
         return 0;
     }
     if (down) {
         down = 0;
-        if (!moved && (td.timeStamp - t0) < 400000ULL) return 1;
+        if (!moved) {
+            g_tap_x = x0 / 2;              // panel frontal 1920x1088 -> 960x544
+            g_tap_y = y0 / 2;
+            g_tap_long = (td.timeStamp - t0) >= 400000ULL;
+            return 1;
+        }
     }
     return 0;
+}
+
+// Panel trasero: esquinas superiores como L2 (izquierda) y R2 (derecha), donde descansan
+// los indices. Solo cuenta al empezar el toque, y el resto del panel se ignora para que
+// sujetar la consola no dispare nada.
+#define KV_BTN_L2 0x04000000u
+#define KV_BTN_R2 0x08000000u
+static unsigned int read_rear_buttons(void) {
+    static unsigned int held = 0;
+    SceTouchData td;
+    memset(&td, 0, sizeof(td));
+    if (sceTouchPeek(SCE_TOUCH_PORT_BACK, &td, 1) < 0) return 0;
+    unsigned int now = 0;
+    for (int i = 0; i < td.reportNum; i++) {
+        int x = td.report[i].x, y = td.report[i].y;      // trasero: ~1920 x 890
+        if (y < 380) {
+            if (x < 640) now |= KV_BTN_L2;
+            else if (x > 1280) now |= KV_BTN_R2;
+        }
+    }
+    unsigned int pressed = now & ~held;
+    held = now;
+    return pressed;
 }
 
 static void handle_input(AppState *app, unsigned int pressed) {
@@ -1073,6 +1186,24 @@ static void handle_input(AppState *app, unsigned int pressed) {
     // Pantallas de reproduccion: sin atajos globales (L1/R1/□)
     if (app->current_screen == SCR_LOADING) {
         if (pressed & SCE_CTRL_CIRCLE) leave_playback(app);
+        return;
+    }
+    if (app->current_screen == SCR_VODS) {
+        if (pressed & SCE_CTRL_SQUARE) {         // □ buscar, igual que en el resto de la app
+            leave_playback(app);
+            app->active_tab = TAB_SEARCH;
+            g_open_search_next = 1;              // el teclado se abre en el siguiente frame
+        } else if (pressed & SCE_CTRL_CIRCLE) {
+            leave_playback(app);
+        } else if (pressed & SCE_CTRL_TRIANGLE) {
+            if (!vods_busy()) open_vods(app);
+        } else if ((pressed & SCE_CTRL_UP) && g_vod_n > 0) {
+            g_vod_sel = (g_vod_sel + g_vod_n - 1) % g_vod_n;
+        } else if ((pressed & SCE_CTRL_DOWN) && g_vod_n > 0) {
+            g_vod_sel = (g_vod_sel + 1) % g_vod_n;
+        } else if ((pressed & SCE_CTRL_CROSS) && g_vod_sel < g_vod_n) {
+            start_vod(app, &g_vods[g_vod_sel], 0);
+        }
         return;
     }
     if (app->current_screen == SCR_PLAYER && g_pred_open) {
@@ -1099,6 +1230,16 @@ static void handle_input(AppState *app, unsigned int pressed) {
         }
         return;
     }
+    if (app->current_screen == SCR_PLAYER && g_play_is_vod) {
+        // Video guardado: saltos con la cruceta (±1 min) y L/R (±5 min)
+        int d = 0;
+        if (pressed & SCE_CTRL_LEFT) d = -60;
+        else if (pressed & SCE_CTRL_RIGHT) d = 60;
+        else if (pressed & SCE_CTRL_LTRIGGER) d = -300;
+        else if (pressed & SCE_CTRL_RTRIGGER) d = 300;
+        if (d) { player_vod_seek(d); g_hud_ticks = 180; return; }
+        if (pressed & SCE_CTRL_SQUARE) { g_hud_ticks = 180; return; }   // sin chat en los videos
+    }
     if (app->current_screen == SCR_PLAYER) {
         if (pressed & SCE_CTRL_CIRCLE) {
             leave_playback(app);
@@ -1108,7 +1249,17 @@ static void handle_input(AppState *app, unsigned int pressed) {
         } else if (pressed & SCE_CTRL_TRIANGLE) {
             // Modo podcast: solo audio con salvapantallas (cuida las pantallas OLED)
             int ao = !player_is_audio_only();
-            player_set_audio_only(ao);      // el chat sigue abierto si lo estaba (chat en modo podcast)
+            if (g_play_is_vod) {
+                // En un VOD se reinicia desde el punto actual (reiniciar dentro de la sesion se colgaba)
+                int pos = 0;
+                player_vod_position(&pos, NULL);
+                player_stop();
+                player_start_vod(g_play_channel.slug, g_play_vod.id, pos, g_play_quality);
+                player_set_audio_only(ao);
+                app->current_screen = SCR_LOADING;
+            } else {
+                player_set_audio_only(ao);  // el chat sigue abierto si lo estaba (chat en modo podcast)
+            }
             g_hud_ticks = 180;
         } else if (pressed & SCE_CTRL_SELECT) {
             // Calidad solo para este canal: 360 -> 480 -> 720 (se aplica al dejar de pulsar)
@@ -1134,8 +1285,11 @@ static void handle_input(AppState *app, unsigned int pressed) {
         } else if ((pressed & SCE_CTRL_RTRIGGER) && g_chat_on) {
             // Escribir en el chat con la cuenta vinculada
             if (!account_is_linked()) show_toast(app, i18n_get(STR_CHAT_NEED_ACCOUNT));
-            else if (account_chat_busy()) show_toast(app, i18n_get(STR_CHAT_SENDING));
-            else open_chat_keyboard(app);
+            else {
+                emotes_fetch(g_play_channel.slug);
+                g_comp_open = 1;
+                kb_open(KB_CHAT, g_comp_draft);       // teclado primero; la tecla :) abre los emotes
+            }
             g_hud_ticks = 180;
         } else if (pressed & SCE_CTRL_LTRIGGER) {
             // Predicción del canal
@@ -1165,7 +1319,9 @@ static void handle_input(AppState *app, unsigned int pressed) {
         return;
     }
     if (app->current_screen == SCR_ERROR) {
-        if (pressed & SCE_CTRL_CROSS) {
+        if ((pressed & SCE_CTRL_TRIANGLE) && !g_play_is_vod) {
+            open_vods(app);                      // canal offline: ver sus videos guardados
+        } else if (pressed & SCE_CTRL_CROSS) {
             start_playback(app, &g_play_channel);
         } else if (pressed & SCE_CTRL_SELECT) {
             // Reintentar con otra calidad (p. ej. si 720p no carga)
@@ -1325,6 +1481,7 @@ static void handle_input(AppState *app, unsigned int pressed) {
                     if (app->selected_index >= res_n) app->selected_index = 0;
                 } else if (pressed & SCE_CTRL_TRIANGLE) {
                     storage_toggle_favorite(g_favorites, &g_fav_count, MAX_FAVORITES, &g_results[app->selected_index]);
+                    fav_sort_locked();
                 } else if (pressed & SCE_CTRL_CROSS) {
                     ChannelInfo ch = g_results[app->selected_index];
                     sceKernelUnlockLwMutex(&g_data_mutex, 1);
@@ -1367,6 +1524,7 @@ int main(int argc, char *argv[]) {
     scePowerSetGpuClockFrequency(222);
     sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
     sceTouchSetSamplingState(SCE_TOUCH_PORT_FRONT, SCE_TOUCH_SAMPLING_STATE_START);
+    sceTouchSetSamplingState(SCE_TOUCH_PORT_BACK, SCE_TOUCH_SAMPLING_STATE_START);
 
     ensure_data_dirs();
     sceKernelCreateLwMutex(&g_data_mutex, "KVitaDataMutex", 0, 0, NULL);
@@ -1411,6 +1569,7 @@ int main(int argc, char *argv[]) {
     account_init();
     account_refresh_profile();     // foto/usuario al dia (sin bloquear el arranque)
     g_fav_count  = storage_load_favorites(g_favorites, MAX_FAVORITES);
+    fav_sort_locked();
     g_hist_count = storage_load_history(g_history, MAX_HISTORY);
     if (g_fav_count > 0) {
         trigger_favorites_refresh();
@@ -1436,6 +1595,11 @@ int main(int argc, char *argv[]) {
         {
             int cr = account_chat_poll();
             if (cr == 1) show_toast(&app, i18n_get(STR_CHAT_SENT));
+            else if (cr == CHAT_SEND_FOLLOWERS_ONLY) show_toast(&app, i18n_get(STR_CHAT_ERR_FOLLOWERS));
+            else if (cr == CHAT_SEND_SUBS_ONLY)      show_toast(&app, i18n_get(STR_CHAT_ERR_SUBS));
+            else if (cr == CHAT_SEND_SLOW_MODE)      show_toast(&app, i18n_get(STR_CHAT_ERR_SLOW));
+            else if (cr == CHAT_SEND_BANNED)         show_toast(&app, i18n_get(STR_CHAT_ERR_BANNED));
+            else if (cr == CHAT_SEND_EMOTES_ONLY)    show_toast(&app, i18n_get(STR_CHAT_ERR_EMOTES));
             else if (cr < 0) {
                 char t[96];
                 snprintf(t, sizeof(t), i18n_get(STR_CHAT_SEND_ERR_FMT), cr);
@@ -1457,6 +1621,11 @@ int main(int argc, char *argv[]) {
                 else snprintf(t, sizeof(t), i18n_get(STR_PRED_ERR_FMT), pr);
                 show_toast(&app, t);
             }
+            if (g_vods_pending && !vods_busy()) {
+                g_vod_n = vods_get(g_vods, VODS_MAX);
+                g_vods_pending = 0;
+                if (g_vod_sel >= g_vod_n) g_vod_sel = 0;
+            }
             // Canales seguidos importados a Favoritos
             {
                 static ChannelInfo fl[FOLLOWS_MAX];
@@ -1475,7 +1644,7 @@ int main(int argc, char *argv[]) {
                             g_favorites[g_fav_count++] = fl[i];
                             added++;
                         }
-                        if (added) storage_save_favorites(g_favorites, g_fav_count);
+                        if (added) { fav_sort_locked(); storage_save_favorites(g_favorites, g_fav_count); }
                         sceKernelUnlockLwMutex(&g_data_mutex, 1);
                         char t[96];
                         if (fn == 0) snprintf(t, sizeof(t), "%s", i18n_get(STR_IMPORT_NONE));
@@ -1548,10 +1717,29 @@ int main(int argc, char *argv[]) {
                 if (pst == PLAYER_ERROR) {
                     app.current_screen = SCR_ERROR;
                 }
+                // VOD: aplicar el salto cuando dejas de pulsar (reinicia el video en ese punto)
+                int seek_to = 0;
+                if (g_play_is_vod && player_vod_take_pending(&seek_to)) {
+                    kvita_log("VOD: salto a %d s", seek_to);
+                    int ao = player_is_audio_only();
+                    player_stop();
+                    player_start_vod(g_play_channel.slug, g_play_vod.id, seek_to, g_play_quality);
+                    player_set_audio_only(ao);
+                    app.current_screen = SCR_LOADING;
+                }
                 if (g_hud_ticks > 0 && !player_is_paused()) g_hud_ticks--;
-                // Toque en pantalla: pausa / reanuda (y muestra el HUD)
-                if (!app.ime_active && !g_pred_open && read_touch_tap()) {
-                    player_set_paused(!player_is_paused());
+                // Toque SOBRE EL VIDEO: pausa / reanuda. Fuera del video (chat, barras) o con un
+                // panel abierto (emotes, prediccion, teclado) solo muestra el HUD.
+                if (!kb_is_open() && read_touch_tap()) {
+                    unsigned int tb = 0;
+                    if (ui_hit_test(g_tap_x, g_tap_y, NULL, &tb) && tb) {   // aviso del pie: como el boton
+                        g_touch_buttons |= tb;
+                    } else {
+                    int on_video = g_chat_on ? (g_tap_x < 640 && g_tap_y > 60 && g_tap_y < 470)
+                                             : (g_tap_y > 50 && g_tap_y < 480);
+                    if (on_video && !app.ime_active && !g_pred_open && !g_comp_open)
+                        player_set_paused(!player_is_paused());
+                    }
                     g_hud_ticks = 180;
                 }
                 // Evitar que la pantalla se atenue o la consola se suspenda viendo un directo
@@ -1560,10 +1748,120 @@ int main(int argc, char *argv[]) {
         }
 
         unsigned int pressed = read_nav_input(&old_buttons, &hold_dir, &hold_frames);
+        pressed |= g_touch_buttons;
+        g_touch_buttons = 0;
+        unsigned int rear = read_rear_buttons();
+
+        // Teclado propio abierto: recibe todos los botones y toques
+        if (kb_is_open()) {
+            if (rear & KV_BTN_L2) pressed |= SCE_CTRL_LTRIGGER;
+            if (rear & KV_BTN_R2) pressed |= SCE_CTRL_RTRIGGER;
+            rear = 0;
+            int kr = KB_NONE;
+            if (read_touch_tap()) {
+                int hi = -1;
+                unsigned int hb = 0;
+                if (ui_hit_test(g_tap_x, g_tap_y, &hi, &hb)) {
+                    if (hb) pressed |= hb;
+                    else if (hi >= KB_HIT_BASE) kr = kb_tap(hi, g_tap_long);
+                }
+            }
+            g_swipe_steps = 0;
+            if (kr == KB_NONE) kr = kb_input(pressed, old_buttons);
+            pressed = 0;
+            if (kb_mode() == KB_CHAT) {
+                snprintf(g_comp_draft, sizeof(g_comp_draft), "%s", kb_text());   // el borrador se conserva
+                if (kr == KB_CANCEL) g_comp_open = 0;
+                if (kr == KB_SUBMIT && g_comp_draft[0]) {
+                    if (account_chat_busy()) show_toast(&app, i18n_get(STR_CHAT_SENDING));
+                    else {
+                        char conv[512];
+                        emotes_replace_names(g_comp_draft, conv, sizeof(conv));   // "KEKW" -> emote
+                        trim_spaces(conv);
+                        account_chat_send(g_play_channel.slug, conv);
+                        show_toast(&app, i18n_get(STR_CHAT_SENDING));
+                        g_comp_draft[0] = 0;
+                        kb_set_text("");
+                        kb_close();
+                        g_comp_open = 0;
+                    }
+                }
+            } else if (kr == KB_SUBMIT) {
+                char q[64];
+                snprintf(q, sizeof(q), "%s", kb_text());
+                trim_spaces(q);
+                kb_close();
+                if (q[0]) start_search_query(&app, q);
+            }
+        }
+
+        // Pantalla tactil fuera del reproductor: tocar una tarjeta/fila la abre, tocar un aviso
+        // del pie equivale a su boton, y deslizar mueve la seleccion
+        if (!app.ime_active && app.current_screen != SCR_PLAYER) {
+            if (read_touch_tap()) {
+                int hi = -1;
+                unsigned int hb = 0;
+                if (ui_hit_test(g_tap_x, g_tap_y, &hi, &hb)) {
+                    if (hb) pressed |= hb;
+                    else if (hi >= 0) {
+                        if (app.current_screen == SCR_VODS) g_vod_sel = hi;
+                        else app.selected_index = hi;
+                        pressed |= SCE_CTRL_CROSS;
+                    }
+                }
+            }
+            while (g_swipe_steps > 0) { handle_input(&app, SCE_CTRL_DOWN); g_swipe_steps--; }
+            while (g_swipe_steps < 0) { handle_input(&app, SCE_CTRL_UP); g_swipe_steps++; }
+        } else {
+            g_swipe_steps = 0;
+        }
+
+        // Panel trasero (L2 / R2)
+        if (rear && !app.ime_active) {
+            int l2 = (rear & KV_BTN_L2) != 0, r2 = (rear & KV_BTN_R2) != 0;
+            if (app.current_screen == SCR_PLAYER) {
+                if (g_comp_open) {                         // emotes: cambiar de pestana
+                    if (l2) pressed |= SCE_CTRL_LTRIGGER;
+                    if (r2) pressed |= SCE_CTRL_RTRIGGER;
+                } else if (g_play_is_vod) {                // VOD: -/+ 1 minuto
+                    if (l2) pressed |= SCE_CTRL_LEFT;
+                    if (r2) pressed |= SCE_CTRL_RIGHT;
+                } else {                                   // directo: L2 chat, R2 escribir
+                    if (l2) pressed |= SCE_CTRL_SQUARE;
+                    if (r2) {
+                        if (!g_chat_on) handle_input(&app, SCE_CTRL_SQUARE);
+                        pressed |= SCE_CTRL_RTRIGGER;
+                    }
+                }
+            } else {                                       // listas: pagina arriba / abajo
+                for (int k = 0; k < 3; k++) handle_input(&app, l2 ? SCE_CTRL_UP : SCE_CTRL_DOWN);
+            }
+        }
+        // Diagnostico: estado cada 20 s fuera del reproductor (para rastrear bloqueos)
+        if ((g_frame_counter % 1200) == 0 && app.current_screen != SCR_PLAYER)
+            kvita_log("estado: pantalla %d, teclado %d, tab %d", app.current_screen, app.ime_active, app.active_tab);
+        if (g_open_search_next && !app.ime_active) {
+            g_open_search_next = 0;
+            pressed = 0;
+            open_system_keyboard(&app);
+        }
         if (!app.ime_active) {
             handle_input(&app, pressed);
         } else {
-            if (sceImeDialogGetStatus() == SCE_COMMON_DIALOG_STATUS_FINISHED) {
+            // Si el teclado no llego a abrirse o ya se cerro sin avisar, no dejar la app bloqueada
+            static int ime_none_frames = 0;
+            if (sceImeDialogGetStatus() == SCE_COMMON_DIALOG_STATUS_NONE) {
+                if (++ime_none_frames > 30) {
+                    kvita_log("IME: el teclado no estaba abierto, se libera la entrada");
+                    sceImeDialogTerm();
+                    app.ime_active = 0;
+                    g_ime_purpose = IME_PURPOSE_SEARCH;
+                    ime_none_frames = 0;
+                }
+            } else {
+                ime_none_frames = 0;
+            }
+            if (app.ime_active && sceImeDialogGetStatus() == SCE_COMMON_DIALOG_STATUS_FINISHED) {
                 SceImeDialogResult res;
                 memset(&res, 0, sizeof(res));
                 sceImeDialogGetResult(&res);
@@ -1576,10 +1874,15 @@ int main(int argc, char *argv[]) {
 
                 sceImeDialogTerm();
                 app.ime_active = 0;
+                if (!typed_query[0]) kvita_log("IME: cerrado sin texto (pantalla %d)", app.current_screen);
 
                 if (typed_query[0]) {
                     if (g_ime_purpose == IME_PURPOSE_CHAT) {
-                        if (app.current_screen == SCR_PLAYER) {
+                        if (app.current_screen == SCR_PLAYER && g_comp_open) {
+                            char conv[512];
+                            emotes_replace_names(typed_query, conv, sizeof(conv));   // "KEKW" -> emote
+                            comp_append(conv);
+                        } else if (app.current_screen == SCR_PLAYER) {
                             account_chat_send(g_play_channel.slug, typed_query);
                             show_toast(&app, i18n_get(STR_CHAT_SENDING));
                         }
@@ -1604,6 +1907,7 @@ int main(int argc, char *argv[]) {
 
         vita2d_set_clear_color(COL_BG);
         vita2d_start_drawing();
+        ui_hits_begin();
         vita2d_clear_screen();
 
         if (app.ime_active && g_ime_purpose == IME_PURPOSE_SEARCH) {
@@ -1635,9 +1939,10 @@ int main(int argc, char *argv[]) {
                         ui_render_pred_panel(&p, g_pred_sel, pred_amount_at(g_pred_amt_idx, p.balance),
                                              pred_vote_busy(), g_frame_counter);
                     }
+                    if (g_comp_open) { ui_hits_clear(); kb_render(account_chat_busy(), g_frame_counter); }
                     break;
                 case SCR_ERROR:
-                    ui_render_error();
+                    ui_render_error(!g_play_is_vod);
                     break;
                 case SCR_LINK: {
                     char url[64];
@@ -1648,10 +1953,17 @@ int main(int argc, char *argv[]) {
                 case SCR_DROPS:
                     ui_render_drops_screen(g_drop_rows, g_drop_n, g_drop_sel, g_frame_counter);
                     break;
+                case SCR_VODS: {
+                    const char *nm = g_play_channel.username[0] ? g_play_channel.username : g_play_channel.slug;
+                    ui_render_vods_screen(nm, g_vods, g_vods_pending ? 0 : g_vod_n, g_vod_sel, g_frame_counter);
+                    break;
+                }
                 default:
                     render_favorites_screen(&app);
                     break;
             }
+            // Teclado de busqueda: encima de la pantalla actual (el del chat lo dibuja el reproductor)
+            if (kb_is_open() && kb_mode() == KB_SEARCH) { ui_hits_clear(); kb_render(0, g_frame_counter); }
             render_toast(&app);
         }
 

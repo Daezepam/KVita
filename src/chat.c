@@ -11,6 +11,7 @@
 #include "mini_json.h"
 #include "logger.h"
 #include "ws_client.h"
+#include "account.h"
 
 #include <psp2/kernel/threadmgr.h>
 #include <psp2/kernel/processmgr.h>
@@ -24,8 +25,14 @@
 #define PENDING_LAG   60        // si hay mas pendientes, se saltan los viejos (no quedarse atras)
 #define SEEN_MAX      512
 #define FIRST_BATCH   14        // al abrir: los ultimos N de golpe, para no empezar vacio
-#define PUSHER_HOST   "ws-us2.pusher.com"
-#define PUSHER_PATH   "/app/32cbd69e4b950bf97679?protocol=7&client=js&version=8.4.0&flash=false"
+// Chat en vivo: Kick cambio Pusher por Centrifugo (dic 2026). Flujo de la web:
+//   POST web.kick.com/api/v1/realtime/auth/connection {"client_id":uuid} -> token (sin sesion)
+//   POST web.kick.com/api/v1/realtime/channels/{channelId}/chat/connection -> url del websocket
+//   WS:  {"id":1,"connect":{"name":"js","token":T}}  +  {"id":2,"subscribe":{"channel":"chatrooms.N.v2"}}
+//   Llegan {"push":{"pub":{"data":{"event":"App\\Events\\ChatMessageEvent","data":"<json>"}}}}
+//   y "{}" como ping, que se contesta con "{}".
+#define RT_HOST_DEFAULT "realtime.us-east-1.platform.kick.com"
+#define RT_PATH_DEFAULT "/connection/websocket"
 #define LIVE_SPACING_US  90000ULL     // separacion minima entre mensajes en vivo (se ve fluir)
 #define LIVE_MAX_LAG_US  2500000ULL   // como mucho este retraso; si no, se comprime
 
@@ -198,34 +205,53 @@ static void push_live(ChatMsg *cm) {
     UNLOCK();
 }
 
-typedef struct { int got; int subscribed; int pinged_back; WsConn *ws; } PusherCtx;
+typedef struct { int got; int subscribed; WsConn *ws; } RtCtx;
 
-// Evento de Pusher: {"event":"...","data":"<json en texto>","channel":"..."}
-static void on_pusher(const char *txt, size_t len, void *user) {
-    (void)len;
-    PusherCtx *pc = (PusherCtx *)user;
-    MJsonVal *root = mjson_parse(txt);
-    if (!root || !mjson_is_object(root)) { if (root) mjson_free(root); return; }
-    const char *ev = mjson_object_get_str(root, "event");
-    if (!ev) { mjson_free(root); return; }
-
-    if (!strcmp(ev, "pusher:ping")) {
-        ws_send_text(pc->ws, "{\"event\":\"pusher:pong\",\"data\":{}}");
-    } else if (!strcmp(ev, "pusher_internal:subscription_succeeded")) {
-        pc->subscribed = 1;
-    } else if (strstr(ev, "ChatMessageEvent")) {
-        const char *data = mjson_object_get_str(root, "data");
-        MJsonVal *m = data ? mjson_parse(data) : NULL;
-        if (m && mjson_is_object(m)) {
-            ChatMsg cm;
-            if (parse_msg(m, msg_hash(m), &cm)) {
-                push_live(&cm);
-                pc->got++;
-            }
+static void rt_chat_event(RtCtx *rc, MJsonVal *d) {
+    const char *ev = mjson_object_get_str(d, "event");
+    if (!ev || !strstr(ev, "ChatMessageEvent")) return;
+    const char *data = mjson_object_get_str(d, "data");
+    MJsonVal *m = data ? mjson_parse(data) : NULL;
+    if (m && mjson_is_object(m)) {
+        ChatMsg cm;
+        if (parse_msg(m, msg_hash(m), &cm)) {
+            push_live(&cm);
+            rc->got++;
         }
-        if (m) mjson_free(m);
+    }
+    if (m) mjson_free(m);
+}
+
+static void rt_line(RtCtx *rc, const char *line) {
+    if (!strcmp(line, "{}")) { ws_send_text(rc->ws, "{}"); return; }   // ping del servidor
+    MJsonVal *root = mjson_parse(line);
+    if (!root || !mjson_is_object(root)) { if (root) mjson_free(root); return; }
+    MJsonVal *push = mjson_object_get(root, "push");
+    if (mjson_is_object(push)) {
+        MJsonVal *pub = mjson_object_get(push, "pub");
+        MJsonVal *d = mjson_is_object(pub) ? mjson_object_get(pub, "data") : NULL;
+        if (mjson_is_object(d)) rt_chat_event(rc, d);
+        MJsonVal *disc = mjson_object_get(push, "disconnect");
+        if (disc) kvita_log("realtime: desconectado %.160s", line);
+    } else if (mjson_object_get(root, "error")) {
+        kvita_log("realtime: error %.200s", line);
+    } else if (mjson_object_get_int(root, "id", 0) == 2 && mjson_object_get(root, "subscribe")) {
+        rc->subscribed = 1;
     }
     mjson_free(root);
+}
+
+// Un frame puede traer varios JSON separados por salto de linea
+static void on_realtime(const char *txt, size_t len, void *user) {
+    RtCtx *rc = (RtCtx *)user;
+    char *buf = (char *)malloc(len + 1);
+    if (!buf) return;
+    memcpy(buf, txt, len);
+    buf[len] = 0;
+    char *save = NULL;
+    for (char *l = strtok_r(buf, "\n", &save); l; l = strtok_r(NULL, "\n", &save))
+        if (l[0]) rt_line(rc, l);
+    free(buf);
 }
 
 // Id del chatroom (lo pide el WebSocket) leyendo /api/v2/channels/{slug}
@@ -240,39 +266,91 @@ static long long fetch_chatroom_id(KickHttp *http) {
         MJsonVal *root = mjson_parse((const char *)buf);
         MJsonVal *room = root ? mjson_object_get(root, "chatroom") : NULL;
         if (mjson_is_object(room)) id = mjson_object_get_int(room, "id", 0);
+        if (root && g_channel_id <= 0) g_channel_id = mjson_object_get_int(root, "id", 0);
         if (root) mjson_free(root);
     }
     free(buf);
     return id;
 }
 
-// Sesion en vivo por Pusher. Devuelve 1 si llego a recibir mensajes / estar suscrita.
-static int pusher_session(long long chatroom_id) {
-    int err = 0;
-    WsConn *ws = ws_connect(PUSHER_HOST, PUSHER_PATH, &g_quit, &err);
-    if (!ws) return 0;
-    PusherCtx pc;
-    memset(&pc, 0, sizeof(pc));
-    pc.ws = ws;
-    char sub[160];
-    snprintf(sub, sizeof(sub),
-             "{\"event\":\"pusher:subscribe\",\"data\":{\"auth\":\"\",\"channel\":\"chatrooms.%lld.v2\"}}", chatroom_id);
-    ws_send_text(ws, sub);
-    kvita_log("Chat: en vivo por WebSocket (chatroom %lld)", chatroom_id);
+static void rt_uuid(char *out) {
+    static unsigned int seed = 0;
+    if (!seed) seed = (unsigned int)now_us() ^ 0x5bd1e995u;
+    unsigned char b[16];
+    for (int i = 0; i < 16; i++) { seed = seed * 1103515245u + 12345u; b[i] = (unsigned char)(seed >> 16); }
+    b[6] = (b[6] & 0x0F) | 0x40;
+    b[8] = (b[8] & 0x3F) | 0x80;
+    sprintf(out, "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x",
+            b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]);
+}
 
-    uint64_t next_ping = now_us() + 60000000ULL;
-    while (!g_quit) {
-        if (ws_poll(ws, on_pusher, &pc) < 0) break;
-        if (pc.got > 0) g_state = CHAT_OK;
-        uint64_t t = now_us();
-        if (t >= next_ping) {
-            if (ws_send_text(ws, "{\"event\":\"pusher:ping\",\"data\":{}}") != 0) break;
-            next_ping = t + 60000000ULL;
+// URL del websocket que da Kick para este canal (si falla, la de siempre)
+static void rt_endpoint(const char *client_id, char *host, size_t hn, char *path, size_t pn) {
+    snprintf(host, hn, "%s", RT_HOST_DEFAULT);
+    snprintf(path, pn, "%s", RT_PATH_DEFAULT);
+    if (g_channel_id <= 0) return;
+    char url[160], body[200];
+    snprintf(url, sizeof(url), "https://web.kick.com/api/v1/realtime/channels/%lld/chat/connection", g_channel_id);
+    snprintf(body, sizeof(body),
+             "{\"client\":{\"id\":\"%s\",\"type\":\"web\"},\"capabilities\":{\"accepted_providers\":[{\"provider\":\"centrifugo\"}]}}",
+             client_id);
+    char *resp = NULL;
+    long code = 0;
+    if (account_http_public("POST", url, body, &resp, NULL, &code) == 0 && resp) {
+        const char *w = strstr(resp, "wss://");
+        if (w) {
+            w += 6;
+            const char *sl = strchr(w, '/');
+            const char *q = strchr(w, '"');
+            if (sl && q && sl < q && (size_t)(sl - w) < hn && (size_t)(q - sl) < pn) {
+                snprintf(host, hn, "%.*s", (int)(sl - w), w);
+                snprintf(path, pn, "%.*s", (int)(q - sl), sl);
+            }
         }
+    }
+    free(resp);
+}
+
+// Sesion en vivo por Centrifugo. Devuelve 1 si llego a suscribirse o a recibir mensajes.
+static int realtime_session(long long chatroom_id) {
+    char cid[40], body[80], host[96], path[128];
+    rt_uuid(cid);
+    snprintf(body, sizeof(body), "{\"client_id\":\"%s\"}", cid);
+    char *resp = NULL;
+    long code = 0;
+    char token[512] = "";
+    if (account_http_public("POST", "https://web.kick.com/api/v1/realtime/auth/connection", body, &resp, NULL, &code) == 0 && resp) {
+        MJsonVal *root = mjson_parse(resp);
+        MJsonVal *d = root ? mjson_object_get(root, "data") : NULL;
+        const char *t = mjson_is_object(d) ? mjson_object_get_str(d, "token") : NULL;
+        if (t && strlen(t) < sizeof(token)) snprintf(token, sizeof(token), "%s", t);
+        if (root) mjson_free(root);
+    }
+    free(resp);
+    if (!token[0]) { kvita_log("realtime: sin token (http %ld)", code); return 0; }
+    rt_endpoint(cid, host, sizeof(host), path, sizeof(path));
+
+    int err = 0;
+    WsConn *ws = ws_connect(host, path, &g_quit, &err);
+    if (!ws) { kvita_log("realtime: no conecta a %s (%d)", host, err); return 0; }
+    RtCtx rc;
+    memset(&rc, 0, sizeof(rc));
+    rc.ws = ws;
+    char msg[720];
+    snprintf(msg, sizeof(msg), "{\"id\":1,\"connect\":{\"name\":\"js\",\"token\":\"%s\"}}", token);
+    ws_send_text(ws, msg);
+    snprintf(msg, sizeof(msg), "{\"id\":2,\"subscribe\":{\"channel\":\"chatrooms.%lld.v2\"}}", chatroom_id);
+    ws_send_text(ws, msg);
+    kvita_log("Chat: en vivo por WebSocket (%s, chatroom %lld)", host, chatroom_id);
+
+    while (!g_quit) {
+        if (ws_poll(ws, on_realtime, &rc) < 0) break;
+        if (rc.got > 0) g_state = CHAT_OK;
         sceKernelDelayThread(40 * 1000);
     }
     ws_close(ws);
-    return (pc.subscribed || pc.got > 0) ? 1 : 0;
+    kvita_log("Chat: WebSocket cerrado (suscrito %d, mensajes %d)", rc.subscribed, rc.got);
+    return (rc.subscribed || rc.got > 0) ? 1 : 0;
 }
 
 // Procesa una respuesta: devuelve cuantos mensajes nuevos hubo
@@ -371,7 +449,7 @@ static int chat_thread(SceSize args, void *argp) {
         if ((!first || fails >= 2) && now_us() >= next_ws_try) {
             if (chatroom <= 0) chatroom = fetch_chatroom_id(http);
             if (chatroom > 0 && !g_quit) {
-                int ok = pusher_session(chatroom);
+                int ok = realtime_session(chatroom);
                 if (g_quit) break;
                 ws_fails = ok ? 0 : ws_fails + 1;
                 // Se cayo: una consulta normal para recuperar lo perdido y reintentar.

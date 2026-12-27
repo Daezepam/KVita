@@ -47,7 +47,7 @@ static void page_form(char *out, int cap) {
             "<form method=\"POST\" action=\"/link\"><textarea name=\"t\" placeholder=\"123456%%7Cxxxxxxxx...\" autofocus></textarea>"
             "<br><button type=\"submit\">VINCULAR</button></form>"
             "<p class=\"warn\">Ese valor es tu sesion de Kick: no lo compartas. Se guarda solo en tu Vita "
-            "(ux0:data/kickvita/account.json). Si cierras sesion en kick.com deja de valer.</p></body></html>", PAGE_HEAD);
+            "(" DATA_DIR "/account.json). Si cierras sesion en kick.com deja de valer.</p></body></html>", PAGE_HEAD);
     } else {
         snprintf(out, cap, "%s"
             "<p>Link your Kick account to your PS Vita for drops and chatting.</p>"
@@ -57,7 +57,7 @@ static void page_form(char *out, int cap) {
             "<form method=\"POST\" action=\"/link\"><textarea name=\"t\" placeholder=\"123456%%7Cxxxxxxxx...\" autofocus></textarea>"
             "<br><button type=\"submit\">LINK</button></form>"
             "<p class=\"warn\">That value is your Kick session: don't share it. It is only stored on your Vita "
-            "(ux0:data/kickvita/account.json). Logging out on kick.com invalidates it.</p></body></html>", PAGE_HEAD);
+            "(" DATA_DIR "/account.json). Logging out on kick.com invalidates it.</p></body></html>", PAGE_HEAD);
     }
 }
 

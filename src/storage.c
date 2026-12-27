@@ -234,7 +234,7 @@ int storage_save_settings(const AppSettings *st) {
 }
 
 // ---------------------------------------------------------------------------
-// Migracion desde ux0:data/kickvita
+// Migracion desde LEGACY_DATA_DIR (kickvita -> kvita, o kvita -> kvita-dev)
 // ---------------------------------------------------------------------------
 static int file_exists(const char *path) {
     SceIoStat stt;
@@ -264,13 +264,16 @@ void storage_migrate_legacy(void) {
         snprintf(dst, sizeof(dst), "%s/%s", DATA_DIR, names[i]);
         if (!file_exists(src) || file_exists(dst)) continue;
         if (copy_file(src, dst) == 0) moved++;
-        // La cuenta es solo de KVita: no dejar el token en la carpeta compartida
+#ifndef KVITA_DEV
+        // La cuenta es solo de KVita: no dejar el token en la carpeta compartida.
+        // (La version de pruebas copia desde la estable y NO debe borrarle la sesion.)
         if (i == 2) {
             MJsonVal *a = mjson_parse_file(dst);
             int ours = a && mjson_is_object(a) && mjson_object_get(a, "verified") != NULL;
             if (a) mjson_free(a);
             if (ours) sceIoRemove(src);
         }
+#endif
     }
     if (moved) kvita_log("Migrados %d archivos desde %s", moved, LEGACY_DATA_DIR);
 }

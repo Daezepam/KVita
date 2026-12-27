@@ -230,7 +230,9 @@ int ws_poll(WsConn *w, void (*cb)(const char *, size_t, void *), void *user) {
             if (op == 0x9) {
                 send_frame(w, 0xA, (const char *)pl, plen);
             } else if (op == 0x8) {
-                kvita_log("ws: el servidor cerro la conexion");
+                int cc = plen >= 2 ? ((pl[0] << 8) | pl[1]) : 0;
+                kvita_log("ws: el servidor cerro la conexion (codigo %d: %.*s)", cc,
+                          plen > 2 ? (int)(plen - 2 > 120 ? 120 : plen - 2) : 0, plen > 2 ? (const char *)pl + 2 : "");
                 closed = 1;
             } else if (op == 0x1 && cb) {
                 unsigned char save = pl[plen];

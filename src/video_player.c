@@ -13,6 +13,7 @@
 // =============================================================================
 #include "video_player.h"
 #include "kick_api.h"
+#include "vods.h"
 #include "logger.h"
 #include "i18n.h"
 #include "hw_avcdec.h"
@@ -103,8 +104,26 @@ typedef struct Segment {
     uint8_t *data;
     size_t size;
     size_t pos;
+    long long seq;
     struct Segment *next;
 } Segment;
+
+// ---- Modo VOD (video grabado): se reproduce desde un segmento dado y se puede saltar ----
+static int                g_req_vod = 0;
+static char               g_req_vod_id[64];
+static long long          g_req_vod_seq = 0;
+static volatile int       g_vod = 0;            // la sesion actual es un VOD
+static char               g_vod_id[64];
+static volatile long long g_vod_cur_seq = 0;    // segmento que se esta reproduciendo
+static volatile long long g_vod_seek = -1;      // destino pendiente de un salto
+static volatile long long g_vod_total = 0;      // segmentos del video
+static volatile int       g_vod_seg_dur = 10;   // segundos por segmento (EXTINF)
+static volatile long long g_vod_from = 0;       // primer segmento a descargar
+static char               g_vod_cache_id[64];   // ultimo VOD resuelto y su lista maestra (token ~1 h)
+static char              *g_vod_cache_url = NULL;
+static uint64_t           g_vod_cache_at = 0;
+static long long          g_vod_target = -1;    // destino elegido con los botones (aun sin aplicar)
+static uint64_t           g_vod_target_at = 0;  // momento en que se aplica (espera a que dejes de pulsar)
 
 static Segment     *g_seg_head = NULL;
 static Segment     *g_seg_tail = NULL;
@@ -370,8 +389,11 @@ typedef struct {
 } SegRef;
 
 // Parsea una media playlist. Devuelve el numero de segmentos (los ultimos max_refs).
-static int parse_media_playlist(char *text, const char *base_url, SegRef *refs, int max_refs,
-                                int *out_has_seq, int *out_target, int *out_ended) {
+// min_seq >= 0 (VOD): guarda los max_refs segmentos a partir de min_seq (en vez de los ultimos)
+// y en *out_total el numero total de segmentos.
+static int parse_media_playlist_ex(char *text, const char *base_url, SegRef *refs, int max_refs,
+                                   int *out_has_seq, int *out_target, int *out_ended,
+                                   long long min_seq, long long *out_total, int *out_segdur) {
     long long media_seq = 0;
     int has_seq = 0, target = 2, ended = 0;
     int count = 0;
@@ -388,11 +410,23 @@ static int parse_media_playlist(char *text, const char *base_url, SegRef *refs, 
                 target = atoi(line + 22);
             } else if (strncmp(line, "#EXT-X-ENDLIST", 14) == 0) {
                 ended = 1;
+            } else if (out_segdur && strncmp(line, "#EXTINF:", 8) == 0 && *out_segdur <= 0) {
+                int d = (int)(atof(line + 8) + 0.5);
+                if (d > 0) *out_segdur = d;
             }
             continue;
         }
         if (line[0] == '\0') continue;
 
+        if (min_seq >= 0) {
+            long long sq = media_seq + idx;
+            idx++;
+            if (sq < min_seq || count >= max_refs) continue;
+            refs[count].seq = sq;
+            resolve_relative_url(base_url, line, refs[count].url, sizeof(refs[count].url));
+            count++;
+            continue;
+        }
         if (count == max_refs) {
             memmove(&refs[0], &refs[1], sizeof(SegRef) * (size_t)(max_refs - 1));
             count--;
@@ -403,12 +437,18 @@ static int parse_media_playlist(char *text, const char *base_url, SegRef *refs, 
         idx++;
     }
 
+    if (out_total) *out_total = idx;
     if (target < 1) target = 1;
     if (target > 10) target = 10;
     if (out_has_seq) *out_has_seq = has_seq;
     if (out_target) *out_target = target;
     if (out_ended) *out_ended = ended;
     return count;
+}
+
+static int parse_media_playlist(char *text, const char *base_url, SegRef *refs, int max_refs,
+                                int *out_has_seq, int *out_target, int *out_ended) {
+    return parse_media_playlist_ex(text, base_url, refs, max_refs, out_has_seq, out_target, out_ended, -1, NULL, NULL);
 }
 
 // ---------------------------------------------------------------------------
@@ -426,12 +466,13 @@ static void seg_queue_clear_locked(void) {
     g_seg_count = 0;
 }
 
-static int seg_queue_push(uint8_t *data, size_t size) {
+static int seg_queue_push(uint8_t *data, size_t size, long long seq) {
     Segment *s = (Segment *)malloc(sizeof(Segment));
     if (!s) return -1;
     s->data = data;
     s->size = size;
     s->pos = 0;
+    s->seq = seq;
     s->next = NULL;
     LOCK();
     if (g_seg_tail) g_seg_tail->next = s;
@@ -494,8 +535,16 @@ static int downloader_thread(SceSize args, void *argp) {
             UNLOCK();
             last_seq = -1;
             last_url[0] = '\0';
+            if (g_vod) {
+                long long to = (g_vod_seek >= 0) ? g_vod_seek : g_vod_cur_seq;
+                g_vod_seek = -1;
+                g_vod_from = to;
+                g_vod_cur_seq = to;
+                kvita_log("VOD: saltando al segmento %lld", to);
+            } else {
+                kvita_log("HLS: cola vaciada, saltando al directo");
+            }
             g_dl_flush = 0;
-            kvita_log("HLS: cola vaciada, saltando al directo");
         }
         if (g_paused) { sleep_ms(50); continue; }
         if (seg_queue_count() >= KV_SEG_QUEUE_MAX) { sleep_ms(50); continue; }
@@ -522,7 +571,29 @@ static int downloader_thread(SceSize args, void *argp) {
         pl_err = 0;
 
         int has_seq = 0, target = 2, ended = 0;
-        int n = parse_media_playlist((char *)pl, g_variant_url, refs, MAX_PL_SEGMENTS, &has_seq, &target, &ended);
+        int n;
+        if (g_vod) {
+            long long total = 0;
+            int sd = 0;
+            long long from = (last_seq >= 0) ? last_seq + 1 : g_vod_from;
+            n = parse_media_playlist_ex((char *)pl, g_variant_url, refs, MAX_PL_SEGMENTS, &has_seq, &target, &ended,
+                                        from, &total, &sd);
+            g_vod_total = total;
+            if (sd > 0) g_vod_seg_dur = sd;
+            if (n == 0 && total > 0 && from >= total) {     // fin del video
+                free(pl);
+                dl_set_fatal("E-VOD-END", STR_ERR_STREAM_ENDED, "fin del VOD");
+                break;
+            }
+            if (n == 0) {                                     // lista sin segmentos: aun procesandose
+                kvita_log("VOD: lista sin segmentos (total %lld, desde %lld): %.300s", total, from, (char *)pl);
+                free(pl);
+                dl_set_fatal("E-VOD-EMPTY", STR_ERR_VOD_NOT_READY, "VOD sin segmentos");
+                break;
+            }
+        } else {
+            n = parse_media_playlist((char *)pl, g_variant_url, refs, MAX_PL_SEGMENTS, &has_seq, &target, &ended);
+        }
         free(pl);
 
         if (n <= 0) {
@@ -537,7 +608,9 @@ static int downloader_thread(SceSize args, void *argp) {
 
         // 2. Decidir desde que segmento seguir
         int start = 0;
-        if (has_seq) {
+        if (g_vod) {
+            start = 0;                       // la ventana ya empieza en el siguiente segmento
+        } else if (has_seq) {
             if (last_seq < 0) {
                 start = n - KV_LIVE_START_SEGS;
                 if (start < 0) start = 0;
@@ -591,7 +664,7 @@ static int downloader_thread(SceSize args, void *argp) {
             }
 
             seg_err = 0;
-            if (seg_queue_push((uint8_t *)seg, seg_size) != 0) {
+            if (seg_queue_push((uint8_t *)seg, seg_size, refs[i].seq) != 0) {
                 free(seg);
                 dl_set_fatal("E-MEM", STR_ERR_MEMORY, "seg_queue_push");
                 goto done;
@@ -599,12 +672,13 @@ static int downloader_thread(SceSize args, void *argp) {
             new_count++;
         }
 
-        if (ended && new_count == 0) {
+        if (ended && new_count == 0 && !g_vod) {
             dl_set_fatal("E-HLS-END", STR_ERR_STREAM_ENDED, "EXT-X-ENDLIST");
             break;
         }
 
-        // 4. Esperar a la siguiente recarga
+        // 4. Esperar a la siguiente recarga (en VOD no hace falta: la cola marca el ritmo)
+        if (g_vod && new_count > 0) continue;
         int wait = (new_count > 0) ? target * 500 : target * 300;
         if (wait < 300) wait = 300;
         if (wait > 2000) wait = 2000;
@@ -876,6 +950,7 @@ static int avio_read_cb(void *opaque, uint8_t *buf, int buf_size) {
         LOCK();
         Segment *s = g_seg_head;
         if (s) {
+            if (s->pos == 0 && g_vod) g_vod_cur_seq = s->seq;
             size_t left = s->size - s->pos;
             int n = (left < (size_t)buf_size) ? (int)left : buf_size;
             memcpy(buf, s->data + s->pos, (size_t)n);
@@ -1418,8 +1493,34 @@ static int worker_thread(SceSize args, void *argp) {
 
     // ---- Paso 1: CONECTANDO CON KICK ----
     set_state(PLAYER_STEP_CONNECT);
+    int r;
+    if (g_vod) {
+        kvita_log("Player: abriendo VOD %s (calidad %s) desde segmento %lld", g_vod_id, g_quality == QUALITY_360 ? "360" : "480", g_vod_from);
+        if (g_vod_cache_url && !strcmp(g_vod_cache_id, g_vod_id) && now_us() - g_vod_cache_at < 40ULL * 60 * 1000000ULL) {
+            snprintf(master_url, URL_MAX * 2, "%s", g_vod_cache_url);     // mismo video: reutilizar
+            r = 0;
+            kvita_log("VOD: reutilizando lista maestra");
+        } else {
+            r = vods_resolve_manifest(g_slug, g_vod_id, master_url, URL_MAX * 2);
+            if (r == 0) {
+                if (!g_vod_cache_url) g_vod_cache_url = (char *)malloc(URL_MAX * 2);
+                if (g_vod_cache_url) {
+                    snprintf(g_vod_cache_url, URL_MAX * 2, "%s", master_url);
+                    snprintf(g_vod_cache_id, sizeof(g_vod_cache_id), "%s", g_vod_id);
+                    g_vod_cache_at = now_us();
+                }
+            }
+        }
+        if (g_stop) goto out;
+        if (r != 0) {
+            snprintf(detail, sizeof(detail), "vod playback ret=%d", r);
+            code_for(code, sizeof(code), "VOD", r);
+            set_error(code, STR_ERR_NETWORK, detail);
+            goto out;
+        }
+    } else {
     kvita_log("Player: abriendo canal %s (calidad %s)", g_slug, g_quality == QUALITY_360 ? "360" : "480");
-    int r = kick_get_stream_url_ex(http, g_slug, master_url, URL_MAX * 2);
+    r = kick_get_stream_url_ex(http, g_slug, master_url, URL_MAX * 2);
     if (g_stop) goto out;
     if (r != 0) {
         snprintf(detail, sizeof(detail), "api/v2/channels/%s/livestream ret=%d", g_slug, r);
@@ -1434,6 +1535,7 @@ static int worker_thread(SceSize args, void *argp) {
             set_error(code, (r == KICK_ERR_INIT) ? STR_ERR_MEMORY : STR_ERR_NETWORK, detail);
         }
         goto out;
+    }
     }
 
     // ---- Paso 2: OBTENIENDO STREAM ----
@@ -1503,7 +1605,7 @@ static int worker_thread(SceSize args, void *argp) {
         if (g_stop) break;
 
         if (g_restart) {
-            kvita_log("Player: reanudando en directo");
+            kvita_log(g_vod ? "Player: VOD reanudando" : "Player: reanudando en directo");
             flush_for_resync();
             g_restart = 0;
             continue;
@@ -1565,9 +1667,13 @@ out:
     if (master_url) free(master_url);
 
     if (!g_hw_mode) {
-        for (;;) {
+        // Esperar a que la pantalla suelte la ultima imagen. En modo audio el hilo principal
+        // ya no dibuja video y nunca la suelta: antes esto se quedaba esperando para siempre
+        // (la sesion no cerraba y ningun canal volvia a cargar). Tope: 300 ms.
+        for (int t = 0;; t += 2) {
             LOCK();
             if (!any_slot_showing_locked()) break;
+            if (t >= 300) { kvita_log("Player: la pantalla no solto la imagen, se libera igual"); break; }
             UNLOCK();
             sleep_ms(2);
         }
@@ -1609,7 +1715,11 @@ void player_init(void) {
 static void try_launch(void) {
     if (!g_pending_start) return;
     if (g_worker_thid >= 0) {
-        if (g_worker_alive) return; // la sesion anterior aun se esta cerrando
+        if (g_worker_alive) {      // la sesion anterior aun se esta cerrando
+            static uint64_t warned = 0;
+            if (now_us() - warned > 5000000ULL) { kvita_log("Player: esperando a que cierre la sesion anterior"); warned = now_us(); }
+            return;
+        }
         sceKernelWaitThreadEnd(g_worker_thid, NULL, NULL);
         sceKernelDeleteThread(g_worker_thid);
         g_worker_thid = -1;
@@ -1617,6 +1727,13 @@ static void try_launch(void) {
 
     snprintf(g_slug, sizeof(g_slug), "%s", g_req_slug);
     g_quality = g_req_quality;
+    g_vod = g_req_vod;
+    snprintf(g_vod_id, sizeof(g_vod_id), "%s", g_req_vod_id);
+    g_vod_from = g_req_vod_seq;
+    g_vod_cur_seq = g_req_vod_seq;
+    g_vod_seek = -1;
+    g_vod_target = -1;
+    g_vod_total = 0;
     g_pending_start = 0;
 
     g_stop = 0;
@@ -1657,9 +1774,64 @@ void player_start(const char *slug, QualityPreset quality) {
 
     snprintf(g_req_slug, sizeof(g_req_slug), "%s", slug);
     g_req_quality = quality;
+    g_req_vod = 0;
     g_pending_start = 1;
     g_state = PLAYER_STEP_CONNECT;
     try_launch();
+}
+
+// VOD: start_sec = segundo desde el que empezar (para cambiar de calidad sin perder el punto)
+void player_start_vod(const char *slug, const char *video_id, int start_sec, QualityPreset quality) {
+    if (!g_inited) player_init();
+    if (!video_id || !video_id[0]) return;
+    if (g_worker_thid >= 0 && g_worker_alive) {
+        g_stop = 1;
+        g_child_quit = 1;
+    }
+    snprintf(g_req_slug, sizeof(g_req_slug), "%s", slug ? slug : "");
+    snprintf(g_req_vod_id, sizeof(g_req_vod_id), "%s", video_id);
+    int sd = g_vod_seg_dur > 0 ? g_vod_seg_dur : 10;
+    g_req_vod_seq = start_sec > 0 ? start_sec / sd : 0;
+    g_req_quality = quality;
+    g_req_vod = 1;
+    g_pending_start = 1;
+    g_state = PLAYER_STEP_CONNECT;
+    try_launch();
+}
+
+int player_is_vod(void) { return g_vod; }
+
+void player_vod_position(int *pos_sec, int *dur_sec) {
+    int sd = g_vod_seg_dur > 0 ? g_vod_seg_dur : 10;
+    long long cur = (g_vod_target >= 0) ? g_vod_target : (g_vod_seek >= 0) ? g_vod_seek : g_vod_cur_seq;
+    if (pos_sec) *pos_sec = (int)(cur * sd);
+    if (dur_sec) *dur_sec = (int)(g_vod_total * sd);
+}
+
+// Salto relativo en segundos (se redondea a segmentos de ~10 s). Los saltos seguidos se
+// acumulan y solo se aplica el destino final 0,7 s despues de la ultima pulsacion: asi
+// saltar 20 minutos a golpes de L/R es UNA recarga, no veinte.
+void player_vod_seek(int delta_sec) {
+    if (!g_vod || g_state == PLAYER_ERROR || g_state == PLAYER_IDLE) return;
+    int sd = g_vod_seg_dur > 0 ? g_vod_seg_dur : 10;
+    long long base = (g_vod_target >= 0) ? g_vod_target : (g_vod_seek >= 0) ? g_vod_seek : g_vod_cur_seq;
+    long long to = base + delta_sec / sd;
+    if (to < 0) to = 0;
+    if (g_vod_total > 0 && to > g_vod_total - 1) to = g_vod_total - 1;
+    g_vod_target = to;
+    g_vod_target_at = now_us() + 700000ULL;
+}
+
+// 1 cuando ya paso la espera tras el ultimo salto: devuelve el segundo destino. main.c
+// reinicia entonces el VOD desde ahi (mismo camino que al abrirlo, el mas fiable).
+int player_vod_take_pending(int *target_sec) {
+    if (!g_vod || g_vod_target < 0 || now_us() < g_vod_target_at) return 0;
+    long long to = g_vod_target;
+    g_vod_target = -1;
+    if (to == g_vod_cur_seq) return 0;
+    int sd = g_vod_seg_dur > 0 ? g_vod_seg_dur : 10;
+    if (target_sec) *target_sec = (int)(to * sd);
+    return 1;
 }
 
 void player_stop(void) {
@@ -1709,7 +1881,7 @@ void player_set_paused(int paused) {
     } else if (!paused && g_paused) {
         g_paused = 0;
         g_wall_us = now_us();
-        if (now_us() - g_pause_start_us > KV_RESYNC_PAUSE_US) g_restart = 1;
+        if (!g_vod && now_us() - g_pause_start_us > KV_RESYNC_PAUSE_US) g_restart = 1;
         g_last_frame_us = now_us();
     }
     UNLOCK();
@@ -1725,7 +1897,7 @@ void player_set_audio_only(int on) {
     if (g_audio_only == on) return;
     g_audio_only = on;
     kvita_log("Modo audio %s", on ? "ON" : "OFF");
-    if (g_state == PLAYER_PLAYING || g_state == PLAYER_STEP_VIDEO) {
+    if (!g_vod && (g_state == PLAYER_PLAYING || g_state == PLAYER_STEP_VIDEO)) {
         g_paused = 0;
         g_restart = 1;
         g_last_frame_us = now_us();

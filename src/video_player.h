@@ -29,6 +29,13 @@ void player_start(const char *slug, QualityPreset quality);
 // Pide detener la reproduccion (no bloquea; los hilos terminan solos)
 void player_stop(void);
 
+// VOD (video grabado)
+void player_start_vod(const char *slug, const char *video_id, int start_sec, QualityPreset quality);
+int  player_is_vod(void);
+void player_vod_position(int *pos_sec, int *dur_sec);
+void player_vod_seek(int delta_sec);
+int  player_vod_take_pending(int *target_sec);
+
 PlayerState player_get_state(void);
 
 // Pausa / reanuda (al reanudar tras >3 s salta de nuevo al directo)

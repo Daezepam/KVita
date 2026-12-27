@@ -36,6 +36,16 @@ void ui_draw_channel_card(float x, float y, const ChannelInfo *ch, int selected,
 // Barra inferior contextual (botones de la pantalla + bateria % y hora local HH:MM)
 void ui_draw_footer(const FooterHint *hints, int hint_count);
 
+// ---- Zonas tactiles ----------------------------------------------------------
+// Cada pantalla registra al dibujarse donde estan sus elementos; al tocar se busca en las
+// del cuadro anterior. Los avisos del pie se registran solos como el boton que muestran.
+void ui_hits_begin(void);                                            // al empezar cada cuadro
+void ui_hits_clear(void);                                            // olvidar lo de este cuadro (paneles encima)
+void ui_hit_item(float x, float y, float w, float h, int index);     // fila / tarjeta de una lista
+void ui_hit_button(float x, float y, float w, float h, unsigned int buttons);
+// 1 si (x,y) cae en algo: *index >= 0 para un elemento, *buttons != 0 para un boton
+int  ui_hit_test(int x, int y, int *index, unsigned int *buttons);
+
 // Anillo con grosor real (avatares, spinner)
 void ui_draw_ring(float cx, float cy, float r_out, float thickness, unsigned int color);
 
