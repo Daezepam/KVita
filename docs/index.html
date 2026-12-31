@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KVita: Kick en tu PS Vita</title>
+<meta name="description" content="KVita es un cliente homebrew, gratuito y no oficial de Kick para PS Vita: directos hasta 720p, VODs, chat en tiempo real con emotes y modo podcast.">
+<meta property="og:title" content="KVita: Kick en tu PS Vita">
+<meta property="og:description" content="Cliente homebrew gratuito y no oficial de Kick para PS Vita.">
+<meta property="og:image" content="img/directo.png">
+<link rel="icon" href="img/icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body class="no-js">
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="g-x" viewBox="0 0 20 20"><path d="M4 4l12 12M16 4L4 16" stroke="currentColor" stroke-width="3" fill="none"/></symbol>
+<symbol id="g-tri" viewBox="0 0 20 20"><path d="M10 3.5L17.5 16.5H2.5Z" stroke="currentColor" stroke-width="2.6" fill="none" stroke-linejoin="round"/></symbol>
+<symbol id="g-sq" viewBox="0 0 20 20"><rect x="3.5" y="3.5" width="13" height="13" stroke="currentColor" stroke-width="2.6" fill="none"/></symbol>
+<symbol id="g-o" viewBox="0 0 20 20"><circle cx="10" cy="10" r="6.8" stroke="currentColor" stroke-width="2.6" fill="none"/></symbol>
+</svg>
+<script>document.body.classList.replace('no-js','js')</script>
+
+<header class="hero" id="inicio">
+  <div class="card">
+    <svg class="card__stripes" viewBox="0 0 400 400" preserveAspectRatio="none" aria-hidden="true">
+      <g fill="#0c2a10"><polygon points="120,0 160,0 40,400 0,400"/><polygon points="220,0 260,0 140,400 100,400"/><polygon points="320,0 360,0 240,400 200,400"/><polygon points="420,0 460,0 340,400 300,400"/><polygon points="520,0 560,0 440,400 400,400"/></g>
+    </svg>
+    <div class="card__body">
+      <span class="dot" aria-hidden="true"></span>
+      <h1><span class="wm">KVita</span><span class="h1sub" data-i18n="h1">Kick en tu PS Vita</span></h1>
+      <p class="lead" data-i18n="lead">Un cliente homebrew gratuito: directos hasta 720p, VODs, chat en tiempo real con emotes y modo podcast.</p>
+      <div class="actions">
+        <a class="btn" href="https://github.com/Daezepam/KVita/releases/latest"><svg class="g" aria-hidden="true"><use href="#g-x"/></svg> <span data-i18n="cta">Descargar KVita.vpk</span></a>
+        <a class="link" href="https://github.com/Daezepam/KVita" data-i18n="code">Código en GitHub</a>
+      </div>
+      <p class="facts" data-i18n="facts">Versión 1.3.0 · 3,4 MB · No oficial, sin relación con Kick ni Sony</p>
+    </div>
+    <div class="card__gate"><img src="img/icon.png" width="128" height="128" alt="Icono de KVita: una K verde"></div>
+    <nav class="legend" aria-label="Secciones">
+      <a href="#asi-se-ve"><svg class="g" aria-hidden="true"><use href="#g-x"/></svg><span data-i18n="n1">Así se ve</span></a>
+      <a href="#funciones"><svg class="g" aria-hidden="true"><use href="#g-tri"/></svg><span data-i18n="n2">Funciones</span></a>
+      <a href="#controles"><svg class="g" aria-hidden="true"><use href="#g-sq"/></svg><span data-i18n="n3">Controles</span></a>
+      <a href="#instalar"><svg class="g" aria-hidden="true"><use href="#g-o"/></svg><span data-i18n="n4">Instalar</span></a>
+      <a href="#preguntas"><span class="g" aria-hidden="true">?</span><span data-i18n="n5">Preguntas</span></a>
+      <span class="legend__end"><button class="lang" type="button" aria-label="Cambiar idioma / Change language"><b>ES</b> · EN</button><span class="clock" aria-hidden="true">10:03</span></span>
+    </nav>
+  </div>
+</header>
+
+<main>
+<section class="story" id="asi-se-ve" aria-labelledby="t-story">
+  <div class="story__head">
+    <h2 id="t-story" class="rise" data-i18n="s.h">Así se ve en la consola</h2>
+    <p class="rise" style="--d:1" data-i18n="s.p">Capturas de KVita en una PS Vita, al tamaño exacto de su pantalla: 960 × 544.</p>
+  </div>
+  <div class="story__grid">
+    <div class="screen" aria-hidden="true">
+      <img class="native on" src="img/directo.png" width="960" height="544" alt="" data-k="0">
+      <img class="native" src="img/teclado.png" width="960" height="544" alt="" data-k="1" loading="lazy">
+      <img class="native" src="img/vods.png" width="960" height="544" alt="" data-k="2" loading="lazy">
+      <img class="native" src="img/podcast.png" width="960" height="544" alt="" data-k="3" loading="lazy">
+      <img class="native" src="img/prediccion.png" width="960" height="544" alt="" data-k="4" loading="lazy">
+      <img class="native" src="img/ajustes.png" width="960" height="544" alt="" data-k="5" loading="lazy">
+    </div>
+    <div class="steps">
+      <article class="step" data-k="0">
+        <h3 data-i18n="s1.h">El directo, con su chat al lado</h3>
+        <p data-i18n="s1.p">El video va por el decodificador de la consola, hasta 720p a 60 fps. El chat llega en tiempo real, con colores, insignias y emotes. <span class="key"><svg class="g" aria-hidden="true"><use href="#g-sq"/></svg></span> lo esconde cuando quieres la pantalla entera.</p>
+        <img src="img/directo.png" width="960" height="544" loading="lazy" alt="Directo con el chat a la derecha">
+      </article>
+      <article class="step" data-k="1">
+        <h3 data-i18n="s2.h">Escribe sin salir del directo</h3>
+        <p data-i18n="s2.p">Un teclado propio, QWERTY con Ñ y acentos, y una página de emotes del canal, globales y emoji. Si Kick rechaza tu mensaje por modo lento o solo seguidores, KVita te dice por qué.</p>
+        <img src="img/teclado.png" width="960" height="544" loading="lazy" alt="Teclado con la página de emotes abierta sobre el directo">
+      </article>
+      <article class="step" data-k="2">
+        <h3 data-i18n="s3.h">Lo que te perdiste, con miniatura</h3>
+        <p data-i18n="s3.p">Si el canal está offline, <span class="key"><svg class="g" aria-hidden="true"><use href="#g-tri"/></svg></span> abre sus videos guardados con miniatura, duración y vistas. Saltas de minuto en minuto o de cinco en cinco, y el video carga una sola vez cuando sueltas.</p>
+        <img src="img/vods.png" width="960" height="544" loading="lazy" alt="Lista de videos guardados de un canal">
+      </article>
+      <article class="step" data-k="3">
+        <h3 data-i18n="s4.h">Modo podcast, con la pantalla en reposo</h3>
+        <p data-i18n="s4.p">Solo audio, con un salvapantallas oscuro que cuida la pantalla OLED. <span class="key">START</span> pone un temporizador de 15, 30, 60 o 90 minutos para dormirte escuchando.</p>
+        <img src="img/podcast.png" width="960" height="544" loading="lazy" alt="Modo solo audio con reloj y temporizador">
+      </article>
+      <article class="step" data-k="4">
+        <h3 data-i18n="s5.h">Predicciones y drops con tu cuenta</h3>
+        <p data-i18n="s5.p">Vincula tu cuenta de Kick y podrás ver y apostar en las predicciones del canal, seguir y reclamar drops y cargar a Favoritos los canales que sigues.</p>
+        <img src="img/prediccion.png" width="960" height="544" loading="lazy" alt="Panel de predicción sobre un directo">
+      </article>
+      <article class="step" data-k="5">
+        <h3 data-i18n="s6.h">A tu gusto</h3>
+        <p data-i18n="s6.p">Tema oscuro o claro, cinco colores de acento, siete idiomas y la calidad que prefieras: 360p, 480p o 720p.</p>
+        <img src="img/ajustes.png" width="960" height="544" loading="lazy" alt="Pantalla de ajustes con acento rosa">
+      </article>
+    </div>
+  </div>
+</section>
+
+<section class="feat" id="funciones" aria-labelledby="t-feat">
+  <div class="sheet rise">
+    <h2 id="t-feat" data-i18n="f.h">Lo que trae</h2>
+    <div class="grp">
+      <h3 data-i18n="f.g1">Para ver</h3>
+      <div class="row"><div class="row__line"><span data-i18n="f.1">Directos</span><i></i><span>720p60</span></div><p data-i18n="f.1d">También 360p y 480p, con cambio rápido en cada directo.</p></div>
+      <div class="row"><div class="row__line"><span>VODs</span><i></i><span data-i18n="f.2v">±1 y ±5 min</span></div><p data-i18n="f.2d">Videos guardados del canal, con miniatura y vistas.</p></div>
+      <div class="row"><div class="row__line"><span data-i18n="f.3">Modo podcast</span><i></i><span data-i18n="f.3v">solo audio</span></div><p data-i18n="f.3d">Con salvapantallas y chat opcional.</p></div>
+      <div class="row"><div class="row__line"><span data-i18n="f.4">Temporizador</span><i></i><span>15–90 min</span></div><p data-i18n="f.4d">Detiene el directo cuando se acaba.</p></div>
+    </div>
+    <div class="grp">
+      <h3 data-i18n="f.g2">Para el chat</h3>
+      <div class="row"><div class="row__line"><span data-i18n="f.5">Chat en tiempo real</span><i></i><span data-i18n="f.5v">incluido</span></div><p data-i18n="f.5d">Colores, insignias y tus menciones resaltadas.</p></div>
+      <div class="row"><div class="row__line"><span>Emotes</span><i></i><span data-i18n="f.6v">3 páginas</span></div><p data-i18n="f.6d">Del canal, globales y emoji.</p></div>
+      <div class="row"><div class="row__line"><span data-i18n="f.7">Teclado propio</span><i></i><span data-i18n="f.7v">con Ñ</span></div><p data-i18n="f.7d">Mantén una vocal medio segundo para el acento.</p></div>
+    </div>
+    <div class="grp">
+      <h3 data-i18n="f.g3">Con tu cuenta, si quieres</h3>
+      <div class="row"><div class="row__line"><span data-i18n="f.8">Escribir en el chat</span><i></i><span data-i18n="f.8v">opcional</span></div><p data-i18n="f.8d">Ver y leer funciona sin cuenta.</p></div>
+      <div class="row"><div class="row__line"><span>Drops</span><i></i><span data-i18n="f.9v">reclamar</span></div><p data-i18n="f.9d">Progreso de cada campaña.</p></div>
+      <div class="row"><div class="row__line"><span data-i18n="f.10">Predicciones</span><i></i><span data-i18n="f.10v">apostar</span></div><p data-i18n="f.10d">Con los puntos del canal.</p></div>
+    </div>
+    <div class="grp">
+      <h3 data-i18n="f.g4">En la app</h3>
+      <div class="row"><div class="row__line"><span data-i18n="f.11">Favoritos</span><i></i><span data-i18n="f.11v">en vivo primero</span></div><p data-i18n="f.11d">Lista o cuadrícula, y aviso cuando uno empieza directo.</p></div>
+      <div class="row"><div class="row__line"><span data-i18n="f.12">Táctil y panel trasero</span><i></i><span>L2 / R2</span></div><p data-i18n="f.12d">Toca para abrir, desliza para moverte.</p></div>
+      <div class="row"><div class="row__line"><span data-i18n="f.13">Idiomas</span><i></i><span>7</span></div><p data-i18n="f.13d">Español, inglés, portugués, francés, alemán, italiano y ruso.</p></div>
+    </div>
+  </div>
+  <div class="plates">
+    <p class="intro rise" data-i18n="f.p">Todo cabe en una tarjeta de memoria: favoritos, historial, ajustes y caché viven en <b>ux0:data/kvita/</b>.</p>
+    <figure class="rise" style="--d:1"><img class="shot" src="img/favoritos-claro.png" width="960" height="544" loading="lazy" alt="Favoritos en cuadrícula con el tema claro"><figcaption data-i18n="f.c1">Favoritos en cuadrícula, tema claro.</figcaption></figure>
+    <figure class="rise" style="--d:2"><img class="shot" src="img/buscar.png" width="960" height="544" loading="lazy" alt="Resultados de búsqueda de canales"><figcaption data-i18n="f.c2">Búsqueda: <svg class="g" aria-hidden="true"><use href="#g-tri"/></svg> añade el canal a Favoritos.</figcaption></figure>
+  </div>
+</section>
+
+<section class="ctl" id="controles" aria-labelledby="t-ctl">
+  <div class="ctl__head">
+    <h2 id="t-ctl" class="rise" data-i18n="c.h">Pulsa un botón</h2>
+    <p class="rise" style="--d:1" data-i18n="c.p">Elige una pantalla y pulsa: aquí ves lo que hace cada botón en KVita.</p>
+  </div>
+  <div class="tabs" role="tablist" aria-label="Pantalla">
+    <button class="tab" role="tab" aria-selected="true" data-s="fav" data-i18n="c.t1">Favoritos</button>
+    <button class="tab" role="tab" aria-selected="false" data-s="live" data-i18n="c.t2">Directo</button>
+    <button class="tab" role="tab" aria-selected="false" data-s="vod" data-i18n="c.t3">Video guardado</button>
+    <button class="tab" role="tab" aria-selected="false" data-s="kb" data-i18n="c.t4">Teclado</button>
+  </div>
+  <div class="ctl__grid">
+    <div>
+      <div class="ctl__screen"><img class="native" id="ctl-img" src="img/favoritos.png" width="960" height="544" loading="lazy" alt="Pantalla de Favoritos"></div>
+      <div class="out" aria-live="polite"><span class="out__btn" id="out-btn"><svg class="g" aria-hidden="true"><use href="#g-x"/></svg></span><span class="out__txt" id="out-txt">Ver el canal</span></div>
+    </div>
+    <div class="pad" id="pad">
+      <div class="pad__group"><span class="pad__label" data-i18n="c.g1">Botones</span><div class="keys"><button class="k round" data-b="tri" aria-label="Triángulo"><svg class="g" aria-hidden="true"><use href="#g-tri"/></svg></button><button class="k round" data-b="sq" aria-label="Cuadrado"><svg class="g" aria-hidden="true"><use href="#g-sq"/></svg></button><button class="k round" data-b="x" aria-label="Equis"><svg class="g" aria-hidden="true"><use href="#g-x"/></svg></button><button class="k round" data-b="o" aria-label="Círculo"><svg class="g" aria-hidden="true"><use href="#g-o"/></svg></button></div></div>
+      <div class="pad__group"><span class="pad__label" data-i18n="c.g2">Gatillos</span><div class="keys"><button class="k" data-b="l">L</button><button class="k" data-b="r">R</button></div></div>
+      <div class="pad__group"><span class="pad__label" data-i18n="c.g3">Cruceta</span><div class="keys"><button class="k" data-b="ud" aria-label="Arriba o abajo">↑↓</button><button class="k" data-b="lr" aria-label="Izquierda o derecha">←→</button></div></div>
+      <div class="pad__group"><span class="pad__label" data-i18n="c.g4">Panel trasero</span><div class="keys"><button class="k" data-b="l2">L2</button><button class="k" data-b="r2">R2</button></div></div>
+      <div class="pad__group"><span class="pad__label" data-i18n="c.g5">Centro</span><div class="keys"><button class="k" data-b="sel">SELECT</button><button class="k" data-b="start">START</button></div></div>
+    </div>
+  </div>
+  <details class="ctl__table">
+    <summary data-i18n="c.all">Ver todos los controles en una tabla</summary>
+    <div id="ctl-table"></div>
+  </details>
+</section>
+
+<section class="inst" id="instalar" aria-labelledby="t-inst">
+  <div class="inst__text">
+    <h2 id="t-inst" class="rise" data-i18n="i.h">Instalar: cinco minutos</h2>
+    <p class="rise" style="--d:1" data-i18n="i.p">Necesitas una PS Vita o una PS TV con HENkaku o Ensō y VitaShell. Si ya tienes homebrew instalado, solo falta el VPK.</p>
+    <figure class="rise" style="--d:2"><img class="shot" src="img/livearea.png" width="840" height="420" loading="lazy" alt="La portada de KVita en la LiveArea de la consola"><figcaption data-i18n="i.c">Así queda en tu LiveArea.</figcaption></figure>
+  </div>
+  <div class="slip rise" style="--d:1">
+    <h3 data-i18n="i.g1">En la consola</h3>
+    <div class="row"><div class="row__line"><span>HENkaku / Ensō</span><i></i><span data-i18n="i.v1">requisito</span></div></div>
+    <div class="row"><div class="row__line"><span>VitaShell</span><i></i><span data-i18n="i.v1">requisito</span></div></div>
+    <h3 data-i18n="i.g2">Descarga</h3>
+    <div class="row"><div class="row__line"><span><a href="https://github.com/Daezepam/KVita/releases/latest">KVita.vpk</a></span><i></i><span>3,4 MB</span></div></div>
+    <div class="row"><div class="row__line"><span data-i18n="i.r2">O en PSVitaAlive</span><i></i><span data-i18n="i.v2">tienda</span></div></div>
+    <h3 data-i18n="i.g3">Instala</h3>
+    <div class="row"><div class="row__line"><span data-i18n="i.r3">Copia el VPK por USB o FTP</span><i></i><span>2 min</span></div></div>
+    <div class="row"><div class="row__line"><span data-i18n="i.r4">Ábrelo en VitaShell con <svg class="g" aria-hidden="true"><use href="#g-x"/></svg></span><i></i><span>1 min</span></div></div>
+    <div class="row"><div class="row__line"><span data-i18n="i.r5">Vincula tu cuenta (opcional)</span><i></i><span>2 min</span></div></div>
+    <div class="total"><span data-i18n="i.t">KVita en tu LiveArea</span><span data-i18n="i.tv">unos 5 min</span></div>
+  </div>
+</section>
+
+<section class="faq" id="preguntas" aria-labelledby="t-faq">
+  <div class="faq__in">
+    <h2 id="t-faq" class="rise" data-i18n="q.h">Preguntas</h2>
+    <div class="cards">
+      <details name="faq" open style="--i:0"><summary><span class="tabhead" data-i18n="q1.t">Cuenta</span><span class="qbody" data-i18n="q1.q">¿Necesito una cuenta de Kick?</span></summary>
+        <div class="ans" data-i18n="q1.a"><p>No para ver directos, VODs y leer el chat. La cuenta solo hace falta para escribir, los drops y las predicciones.</p><p>Para vincularla: SELECT (Ajustes) → Cuenta de Kick. La Vita muestra una dirección y un QR; ábrela desde el PC o el móvil en la misma Wi-Fi y pega tu <b>session_token</b> de kick.com.</p></div></details>
+      <details name="faq" style="--i:1"><summary><span class="tabhead" data-i18n="q2.t">Seguridad</span><span class="qbody" data-i18n="q2.q">¿Es seguro vincular mi cuenta?</span></summary>
+        <div class="ans" data-i18n="q2.a"><p>El token da acceso a tu cuenta y se guarda sin cifrar en <b>ux0:data/kvita/account.json</b>. La página de vinculación va sin cifrar por tu red local: úsala solo en una Wi-Fi de confianza.</p><p>Si crees que se filtró, cierra sesión en kick.com y deja de valer al momento. Para quitarla de la Vita: Ajustes → Cerrar sesión.</p></div></details>
+      <details name="faq" style="--i:2"><summary><span class="tabhead" data-i18n="q3.t">¿Oficial?</span><span class="qbody" data-i18n="q3.q">¿Es una app oficial de Kick?</span></summary>
+        <div class="ans" data-i18n="q3.a"><p>No. KVita es un proyecto hecho por fans, con fines ilustrativos y educativos. No está asociado, respaldado ni patrocinado por Kick ni por Sony.</p><p>Usa APIs no documentadas que pueden cambiar en cualquier momento, y la parte de cuenta usa la sesión de tu navegador, algo que Kick no ofrece oficialmente. Úsala bajo tu propio riesgo: Kick podría limitar cuentas que usen clientes no oficiales.</p></div></details>
+      <details name="faq" style="--i:3"><summary><span class="tabhead" data-i18n="q4.t">Precio</span><span class="qbody" data-i18n="q4.q">¿Cuánto cuesta?</span></summary>
+        <div class="ans" data-i18n="q4.a"><p>Nada. Es gratuita, sin anuncios ni donaciones, y no recoge datos de nadie. El código está en GitHub bajo licencia MIT.</p></div></details>
+      <details name="faq" style="--i:4"><summary><span class="tabhead" data-i18n="q5.t">Fallos</span><span class="qbody" data-i18n="q5.q">Encontré un fallo, ¿qué hago?</span></summary>
+        <div class="ans" data-i18n="q5.a"><p>Abre un reporte en <a href="https://github.com/Daezepam/KVita/issues">GitHub Issues</a> y cuenta qué estabas viendo. El log de depuración viene apagado; si lo activas, revísalo antes de compartirlo.</p><p>Nunca compartas un volcado <b>.psp2dmp</b>: es una copia de la memoria y puede contener tu sesión.</p></div></details>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="foot">
+  <nav aria-label="Pie"><ul>
+    <li><a href="https://github.com/Daezepam/KVita/releases/latest" data-i18n="m1">Descargar</a></li>
+    <li><a href="#asi-se-ve" data-i18n="n1">Así se ve</a></li>
+    <li><a href="#funciones" data-i18n="n2">Funciones</a></li>
+    <li><a href="#controles" data-i18n="n3">Controles</a></li>
+    <li><a href="#instalar" data-i18n="n4">Instalar</a></li>
+    <li><a href="#preguntas" data-i18n="n5">Preguntas</a></li>
+  </ul></nav>
+  <div class="foot__info">
+    <div><h3 data-i18n="ft.h1">Código</h3><p><a class="link" href="https://github.com/Daezepam/KVita">github.com/Daezepam/KVita</a></p><p data-i18n="ft.p1">Licencia MIT. FFmpeg bajo LGPL 2.1.</p></div>
+    <div><h3 data-i18n="ft.h2">Reportes</h3><p><a class="link" href="https://github.com/Daezepam/KVita/issues">GitHub Issues</a></p><p data-i18n="ft.p2">Hecho con ayuda de Claude (Anthropic) y probado en una PS Vita real.</p></div>
+  </div>
+  <div class="legal">
+    <p data-i18n="ft.l1">KVita es un proyecto no oficial hecho por fans. No está asociado, respaldado ni patrocinado por Kick ni por Sony. "Kick" es una marca de su respectivo dueño; "PS Vita" es una marca de Sony Interactive Entertainment.</p>
+    <p data-i18n="ft.l2">Basado en KickVita, Vita IPTV, QR Code generator, FFmpeg, vita2d y el VitaSDK. Tipografía Montserrat (SIL OFL). Software entregado tal cual, sin garantías.</p>
+  </div>
+</footer>
+
+<script src="js/main.js"></script>
+</body>
+</html>
